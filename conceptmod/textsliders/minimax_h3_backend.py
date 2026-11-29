@@ -705,7 +705,7 @@ class MiniMaxH3Backend:
 
     def _dummy_generate_t2va(self, prompt: str, *, scale: float, seed: int) -> dict[str, Any]:
         """CPU stand-in: 2×8×8 RGB ramps that vary with prompt + scale."""
-        g = torch.Generator().manual_seed(int(seed) + int(round(float(scale) * 100)))
+        g = torch.Generator().manual_seed(int(seed))
         frames = torch.zeros(2, 8, 8, 3)
         tint = (sum(ord(c) for c in prompt) % 180) / 255.0
         frames[..., 0] = min(1.0, tint + 0.15 * float(scale))

@@ -13,10 +13,14 @@ no MiniMax-H3 weights.
 from __future__ import annotations
 
 import argparse
+from collections import Counter
 import json
+import math
 import sys
 from pathlib import Path
+from tempfile import TemporaryDirectory
 
+from filelock import FileLock
 import torch
 import yaml
 
@@ -219,6 +223,10 @@ def parse_sample_scales(text: str) -> list[float]:
     scales = [float(x) for x in str(text).split(",") if str(x).strip()]
     if not scales:
         raise ValueError(" --sample_scales is empty")
+    if not all(math.isfinite(scale) for scale in scales):
+        raise ValueError("--sample_scales must contain only finite values")
+    if len(set(scales)) != len(scales):
+        raise ValueError("--sample_scales must be distinct")
     return scales
 
 
@@ -290,30 +298,30 @@ def write_h3_sample_mp4(
     frames,
     *,
     fps: float,
+    dummy: bool = False,
     audio=None,
     sampling_rate=None,
 ) -> None:
-    """Write an mp4. Live prefers diffusers encode_video; dummy is a tiny container."""
+    """Publish a complete live encode or the explicitly requested dummy fixture."""
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
-    try:
-        from diffusers.utils.export_utils import encode_video
+    if dummy:
+        header = b"\x00\x00\x00\x18ftypisom\x00\x00\x00\x00isomiso2"
+        path.write_bytes(header + _frames_payload(frames))
+        return
+    if frames is None or (isinstance(frames, (list, tuple)) and not frames):
+        raise ValueError("Live H3 generation returned no video frames")
+    from diffusers.utils.export_utils import encode_video
 
+    with TemporaryDirectory(dir=path.parent) as staging:
+        encoded = Path(staging) / path.name
         encode_video(
-            frames,
-            fps=float(fps),
-            output_path=str(path),
-            audio=audio,
+            frames, fps=float(fps), output_path=str(encoded), audio=audio,
             audio_sample_rate=sampling_rate,
         )
-        if path.is_file() and path.stat().st_size > 0:
-            return
-    except Exception:
-        pass
-    payload = _frames_payload(frames)
-    # ISO-BMFF ftyp so the suffix is honest; dummy CI does not decode.
-    header = b"\x00\x00\x00\x18ftypisom\x00\x00\x00\x00isomiso2"
-    path.write_bytes(header + payload)
+        if not encoded.is_file() or not encoded.stat().st_size:
+            raise RuntimeError("Live H3 video encoder produced no MP4")
+        encoded.replace(path)
 
 
 def _frames_payload(frames) -> bytes:
@@ -338,19 +346,40 @@ def emit_h3_samples(
     save_dir: Path,
     rows: list[dict],
 ) -> list[dict]:
-    """After train or ``--steps 0 --load_h3_lora``, write t2va mp4s under samples/."""
+    """Publish a grid only after generating and encoding every requested case."""
+    out_dir = Path(save_dir) / "samples"
+    out_dir.mkdir(parents=True, exist_ok=True)
+    with TemporaryDirectory(dir=out_dir) as temporary:
+        staged = Path(temporary)
+        records = _render_h3_grid(backend, args, staged, rows)
+        # During replacement, an interrupted publish must not advertise a mixed grid.
+        manifest = "final_meta.json"
+        with FileLock(out_dir / ".publish.lock"):
+            (out_dir / manifest).unlink(missing_ok=True)
+            for record in records:
+                name = record["path"]
+                (staged / name).replace(out_dir / name)
+            (staged / manifest).replace(out_dir / manifest)
+    print(f"wrote {len(records)} t2va clips under {out_dir}")
+    return records
+
+
+def _render_h3_grid(backend, args, out_dir, rows):
     scales = parse_sample_scales(getattr(args, "sample_scales", "0,1"))
     prompts = sample_prompts_from_rows(rows, getattr(args, "sample_max_rows", None))
     duration = float(getattr(args, "sample_duration", DEFAULT_SAMPLE_DURATION))
     fps = float(getattr(args, "sample_fps", H3_FPS))
     short_side = int(getattr(args, "sample_short_side", None) or args.short_side)
-    seed = int(getattr(args, "sample_seed", None) or args.seed)
+    sample_seed = getattr(args, "sample_seed", None)
+    seed = int(args.seed if sample_seed is None else sample_seed)
     height, width = h3_canvas_hw(short_side)
     live_frames = h3_num_frames(duration, fps)
-    out_dir = Path(save_dir) / "samples"
-    out_dir.mkdir(parents=True, exist_ok=True)
     records: list[dict] = []
-    for prompt in prompts:
+    slug_counts = Counter(_slug(prompt) for prompt in prompts)
+    for index, prompt in enumerate(prompts):
+        slug = _slug(prompt)
+        if slug_counts[slug] > 1:
+            slug = f"{slug}__{index}"
         for scale in scales:
             result = backend.generate_t2va(
                 prompt,
@@ -363,16 +392,26 @@ def emit_h3_samples(
             )
             videos = result.get("videos")
             frames = videos[0] if isinstance(videos, (list, tuple)) and videos else videos
-            scale_tag = f"{scale:g}".replace("-", "m")
-            name = f"final_{_slug(prompt)}_scale{scale_tag}.mp4"
+            scale_tag = f"{scale:g}"
+            if float(scale_tag) != scale:
+                scale_tag = repr(scale)
+            name = f"final_{slug}_scale{scale_tag.replace('-', 'm')}.mp4"
             path = out_dir / name
+            audio = result.get("audio")
+            if isinstance(audio, (list, tuple)):
+                audio = audio[0] if audio else None
+            if isinstance(audio, torch.Tensor) and audio.ndim == 3 and audio.shape[0] == 1:
+                # The native decoder returns (batch, stereo channels, samples).
+                audio = audio[0]
+            if not (isinstance(audio, torch.Tensor) and audio.ndim == 2
+                    and audio.shape[0] == 2 and audio.shape[1] > 0):
+                raise ValueError("H3 t2va generation requires a stereo soundtrack")
             write_h3_sample_mp4(
                 path,
                 frames,
                 fps=fps,
-                audio=(result.get("audio") or [None])[0]
-                if isinstance(result.get("audio"), (list, tuple))
-                else result.get("audio"),
+                dummy=bool(args.dummy),
+                audio=audio,
                 sampling_rate=result.get("sampling_rate"),
             )
             records.append({
@@ -404,9 +443,6 @@ def emit_h3_samples(
         "samples": records,
     }
     (out_dir / "final_meta.json").write_text(json.dumps(payload, indent=2))
-    if not records:
-        raise RuntimeError("MiniMax-H3 sample grid is empty")
-    print(f"wrote {len(records)} t2va clips under {out_dir}")
     return records
 
 
@@ -417,7 +453,9 @@ def train(args: argparse.Namespace, backend: MiniMaxH3Backend | None = None) -> 
             f"(got --guidance {args.guidance}). Trainer still runs one forward pass."
         )
     rows = load_slider_rows(args.prompts_file, args.attributes)
-    backend = backend or build_backend(args)
+    if backend is None:
+        torch.manual_seed(int(args.seed))
+        backend = build_backend(args)
     loaded_lora = None
     if getattr(args, "load_h3_lora", None):
         loaded_lora = backend.load_trained(args.load_h3_lora)
