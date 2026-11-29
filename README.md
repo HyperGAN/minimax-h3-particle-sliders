@@ -88,3 +88,13 @@ The separate [native profile and runner API](native/README.md) provides the
 captured full AV backend, fresh initialization and exact FULL/RAW instructions.
 Its two-GPU profile is hardware-specific; an H3 learning-rate comparison is
 still pending. Install it in a separate environment from this historical package.
+
+## Merge supervised FL2VA attention sliders
+
+Install the `merge` extra. Historical H3 weight files omitted network alpha. Put one training alpha per active input in a JSON options file such as `{"source_alphas":[8,4]}`, then run
+
+```sh
+particle-slider-merge --model minimax-h3 --slider motion.safetensors 0.8 --slider style.safetensors -0.3 --options alphas.json --out mixed.safetensors
+```
+
+The receipt provides `runtime_options` containing the merged rank and alpha. Construct `MiniMaxH3Backend(**runtime_options, ...)` for the original FL2VA base, call `load_trained("mixed.safetensors")` and use the ordinary strength dial. Merged artifacts record their own alpha for future merges. Native Pika/H3 FP4 audiovisual rendering remains unqualified.

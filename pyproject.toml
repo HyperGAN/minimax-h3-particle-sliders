@@ -13,6 +13,7 @@ license-files = ["LICENSE"]
 dependencies = ["torch>=2.6,<3", "filelock>=3.6", "safetensors>=0.4,<1", "PyYAML>=6,<7"]
 
 [project.optional-dependencies]
+merge = ["particle-slider-merging @ git+https://github.com/HyperGAN/particle-sliders.git@84c285b38c56d153fb76cd643bb47346579ae29b#subdirectory=packages/particle-slider-merging"]
 native = [
   "diffusers @ git+https://github.com/huggingface/diffusers.git@d0b9b1b5a540e5f9df2f8ec236347bf9c5aa7d1f",
   "transformers>=5.15,<6", "peft>=0.20,<0.22", "accelerate>=1,<2", "av",
@@ -28,6 +29,9 @@ test = ["pytest>=8"]
 h3-flex = "conceptmod.textsliders.pika_h3_flex:main"
 h3-legacy-uni = "conceptmod.textsliders.h3_cli:legacy_uni"
 h3-legacy-diag = "conceptmod.textsliders.h3_cli:legacy_diag"
+
+[project.entry-points."particle_sliders.merge_backends"]
+minimax-h3 = "conceptmod.textsliders.merge:merge"
 
 [project.urls]
 Repository = "https://github.com/HyperGAN/minimax-h3-particle-sliders"
