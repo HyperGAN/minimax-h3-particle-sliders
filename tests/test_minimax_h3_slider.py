@@ -1249,3 +1249,96 @@ def test_dummy_diag_does_not_hit_hub():
     finally:
         h3._load_minimax_h3_modular = orig
     assert called["n"] == 0
+
+
+def test_sample_grid_retains_requested_seed_and_distinct_case_paths(tmp_path):
+    from conceptmod.textsliders.train_lora_minimax_h3 import emit_h3_samples
+
+    backend = MiniMaxH3Backend(dummy=True)
+    args = parse_args(["--dummy", "--seed", "71", "--sample_seed", "0",
+                       "--sample_scales", "0,1,1.0000001"])
+    rows = [{"target": "A lamp!"}, {"target": "A lamp?"}]
+    records = emit_h3_samples(backend, args, tmp_path, rows)
+    assert {r["seed"] for r in records} == {0}
+    assert len(records) == len({r["path"] for r in records}) == 6
+    assert all((tmp_path / "samples" / r["path"]).is_file() for r in records)
+    off = backend.generate_t2va("A lamp!", scale=0, seed=0)["videos"][0]
+    on = backend.generate_t2va("A lamp!", scale=1, seed=0)["videos"][0]
+    # The fixture adds its strength signal to red/green, leaving blue as the paired noise.
+    assert torch.equal(off[..., 2], on[..., 2])
+
+
+@pytest.mark.parametrize("scales", ["nan,1", "0,inf", "1,1.0"])
+def test_grid_refuses_ambiguous_scales(scales):
+    with pytest.raises(ValueError, match="sample_scales"):
+        parse_sample_scales(scales)
+
+
+@pytest.mark.parametrize("failure", ["frames", "audio", "encoder", "empty"])
+def test_live_grid_propagates_missing_evidence(tmp_path, monkeypatch, failure):
+    import sys
+    from types import ModuleType, SimpleNamespace
+    from conceptmod.textsliders.train_lora_minimax_h3 import emit_h3_samples
+
+    def encode_video(frames, *, output_path, **options):
+        if failure == "encoder":
+            Path(output_path).write_bytes(b"partial")
+            raise RuntimeError("encoder stopped")
+        Path(output_path).touch()
+
+    exporter = ModuleType("diffusers.utils.export_utils")
+    exporter.encode_video = encode_video
+    monkeypatch.setitem(sys.modules, exporter.__name__, exporter)
+    videos = None if failure == "frames" else [torch.zeros(2, 8, 8, 3)]
+    audio = None if failure == "audio" else torch.zeros(1, 2, 32)
+    backend = SimpleNamespace(generate_t2va=lambda *args, **kwargs: {"videos": videos, "audio": audio, "sampling_rate": 32000})
+    args = parse_args(["--sample_scales", "0"])
+    samples = tmp_path / "samples"
+    samples.mkdir()
+    previous = samples / "final_meta.json"
+    previous.write_text('{"samples": ["previous.mp4"]}')
+    (samples / "previous.mp4").write_bytes(b"previous clip")
+    with pytest.raises((ValueError, RuntimeError), match="no video frames|stereo soundtrack|encoder stopped|no MP4"):
+        emit_h3_samples(backend, args, tmp_path, [{"target": "A lamp"}])
+    assert json.loads(previous.read_text()) == {"samples": ["previous.mp4"]}
+    assert [path.name for path in samples.glob("*.mp4")] == ["previous.mp4"]
+
+
+def test_seed_replays_initialized_training_weights(tmp_path):
+    import safetensors.torch
+
+    saved = []
+    for unrelated_seed in (17, 91):
+        torch.manual_seed(unrelated_seed)
+        output = tmp_path / str(unrelated_seed)
+        train(parse_args(["--dummy", "--steps", "1", "--seed", "0",
+                          "--save_dir", str(output), "--no_sample"]))
+        saved.append(safetensors.torch.load_file(str(next(output.glob("*.safetensors")))))
+    assert saved[0].keys() == saved[1].keys()
+    assert all(torch.equal(value, saved[1][name]) for name, value in saved[0].items())
+
+
+def test_sample_grid_encodes_native_stereo_batch_as_one_clip(tmp_path):
+    from types import SimpleNamespace
+    from conceptmod.textsliders.train_lora_minimax_h3 import emit_h3_samples
+
+    av = pytest.importorskip("av")
+    exporter = pytest.importorskip("diffusers.utils.export_utils")
+    if not hasattr(exporter, "encode_video"):
+        pytest.skip("requires the native H3 Diffusers video encoder")
+    # The native decoder returns one batch containing two different channels.
+    clock = torch.arange(32000) * (2 * torch.pi * 440 / 32000)
+    audio = torch.stack([clock.sin() * 0.25, torch.zeros_like(clock)]).unsqueeze(0)
+    backend = SimpleNamespace(generate_t2va=lambda *args, **kwargs: dict(
+        videos=[torch.zeros(8, 32, 32, 3, dtype=torch.uint8)], audio=audio,
+        sampling_rate=32000, num_frames=8, height=32, width=32,
+    ))
+    args = parse_args(["--sample_scales", "0", "--sample_fps", "8"])
+    [record] = emit_h3_samples(backend, args, tmp_path, [{"target": "A lamp"}])
+    with av.open(str(tmp_path / "samples" / record["path"])) as media:
+        assert media.streams.video[0].frames == 8
+        stream = media.streams.audio[0]
+        assert float(stream.duration * stream.time_base) == pytest.approx(1.0, abs=0.05)
+        frames = torch.cat([torch.from_numpy(frame.to_ndarray()) for frame in media.decode(stream)], dim=1)
+        assert frames[0].abs().mean() > 0.1
+        assert frames[1].abs().mean() < 0.01
