@@ -15,6 +15,7 @@
   "conceptmod/textsliders/fibo_hndl_010_sources.json": "861354b1d493bfbbfd01bd05ef6faed80e5b2d712b5797772e4a709f05597105",
   "conceptmod/textsliders/fibo_projection.hndl": "b5efac1cfb0c597e5d6e0839af6077ff36dec916901bfa254be78db9f691c086",
   "conceptmod/textsliders/h3_cli.py": "757f51868d739f2c1d9d17893ae6cbf07b655438ff1be2efa8ef51a7d2c7aed3",
+  "conceptmod/textsliders/merge.py": "90876587e8f2cc94dd5405848f672cc2d55e8aee8421a78df38e5b1d7ed4f066",
   "conceptmod/textsliders/minimax_h3_backend.py": "16aec7c6ff8e0fbdb18dbc214349959ee2f8399bfbb80a5aa5cbe8113d2aa703",
   "conceptmod/textsliders/minimax_h3_uni.py": "fd63821a82444243e275ac99a600ad9d642fa38606761201592b6266c22fac8f",
   "conceptmod/textsliders/pika_h3_flex.py": "d58c8e17cfabadbd0420d460ecc953183db775a4a36c95bfb77dccc9b299ad64",
