@@ -38,9 +38,9 @@ The `native` extra records the exact reviewed Diffusers commit; its other
 dependencies are compatibility ranges, not a complete reproducibility lock.
 Native loading also verifies the pinned source hashes and local model manifests.
 
-The optional `shared` lane uses core 0.15.2 at
-`ec1161f5d74481be3540cb0dfa63d0e8f8b54e90` and ParticleGAN 0.11.1.
-The product declares HNDL 0.10.0 and HyperGAN at
+The optional `shared` lane uses core 0.16.0 at
+`317e0c1c1a234db5d440ab3fad97f50b62e0a04b` and ParticleGAN 0.16.0. New synthetic shared sessions use its stock
+Unified v17 recipe. The product declares HNDL 0.10.0 and HyperGAN at
 `5f368a3770cf5bdae0448995c9f76e29af8049f7` directly. The installed core
 closure is verified before forming a session. Older artifacts retain the
 dependencies and source of their original cohort.
@@ -101,8 +101,9 @@ the code license does not relicense them. No model weights are included.
 
 The separate [native profile and runner API](native/README.md) provides the
 captured full AV backend, fresh initialization and exact FULL/RAW instructions.
-Its two-GPU profile is hardware-specific; an H3 learning-rate comparison is
-still pending. Install it in a separate environment from this historical package.
+Install the captured native runtime in a separate environment using its original
+ParticleGAN 0.11.1 and Torch 2.9 pins. Fresh native training still requires a
+qualified FP4 or smaller derivative. [Captured H3 AV source](https://github.com/HyperGAN/minimax-h3-particle-sliders/tree/23fdb2e828ad228d95c54dd572f0d3bf18eddc6c/native)
 
 ## Merge supervised FL2VA attention sliders
 

@@ -30,8 +30,8 @@ def original_fixture():
 def test_complete_core_closure_rejects_tampering(tmp_path, monkeypatch, tamper):
     import particle_sliders
     lock = h3.require_shared_runtime()
-    assert lock["core_revision"] == "ec1161f5d74481be3540cb0dfa63d0e8f8b54e90"
-    assert len(lock["core_sources"]) == 59
+    assert lock["core_revision"] == "317e0c1c1a234db5d440ab3fad97f50b62e0a04b"
+    assert "engine_release.json" in lock["core_sources"]
     source = Path(particle_sliders.__file__).parent
     for name in lock["core_sources"]:
         destination = tmp_path / name
@@ -49,13 +49,17 @@ def test_complete_core_closure_rejects_tampering(tmp_path, monkeypatch, tamper):
         h3.require_shared_runtime()
 
 
-@pytest.mark.parametrize("preset", ["bispf", "bispf_optimized"])
+@pytest.mark.parametrize("preset", ["unified_v17", "bispf", "bispf_optimized"])
 @pytest.mark.parametrize("checkpointing", [False, True])
 def test_h3_current_exact_resume_raw_and_off(original_fixture, tmp_path, preset, checkpointing):
     fixture = original_fixture
     config = SessionConfig(fixture.FIXTURE.name, "h3-current-cpu-consumer-v1", seed=7,
                            steps=4, batch=2, ema_decay=None, preset=preset, checkpointing=checkpointing)
     with fixture.open_fixture(config) as whole:
+        if preset == "unified_v17":
+            assert whole.game.recipe.critic_formulation == "unified_v17"
+            assert whole.game.recipe.optimizer_family == "unified_v17_equil"
+            assert whole.game.recipe.ema_decay == 0.0
         whole.train()
         expected = _hash(whole.game.state_dict())
     with fixture.open_fixture(config) as first:
