@@ -14,8 +14,11 @@ from __future__ import annotations
 
 import argparse
 from collections import Counter
+import hashlib
 import json
 import math
+import os
+import shutil
 import sys
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -60,10 +63,14 @@ from conceptmod.textsliders.minimax_h3_uni import (
 
 DEFAULT_PROMPTS = Path(__file__).resolve().parent / "data" / "prompts-minimax-h3.yaml"
 DEFAULT_CONFIG = Path(__file__).resolve().parent / "data" / "config-minimax-h3.yaml"
+FIT_SCHEMA = "minimax-h3-legacy-fit-v1"
 
 
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
-    p = argparse.ArgumentParser(description="Opt-in MiniMax-H3 UNI t2va slider trainer")
+    p = argparse.ArgumentParser(
+        description="Opt-in MiniMax-H3 UNI t2va slider trainer",
+        epilog="Use replay-samples FIT_JSON to publish a saved fit without training again.",
+    )
     p.add_argument("--name", type=str, default="age-minimax-h3-uni")
     p.add_argument("--model_id", type=str, default=DEFAULT_MODEL)
     p.add_argument("--variant", type=str, default=DEFAULT_VARIANT, choices=["FL2VA", "Ref2VA"])
@@ -351,20 +358,14 @@ def emit_h3_samples(
     out_dir.mkdir(parents=True, exist_ok=True)
     with TemporaryDirectory(dir=out_dir) as temporary:
         staged = Path(temporary)
-        records = _render_h3_grid(backend, args, staged, rows)
-        # During replacement, an interrupted publish must not advertise a mixed grid.
-        manifest = "final_meta.json"
-        with FileLock(out_dir / ".publish.lock"):
-            (out_dir / manifest).unlink(missing_ok=True)
-            for record in records:
-                name = record["path"]
-                (staged / name).replace(out_dir / name)
-            (staged / manifest).replace(out_dir / manifest)
+        records = _render_h3_grid(backend, staged, _sample_request(args, rows))
+        with FileLock(Path(save_dir) / ".publish.lock"):
+            _publish_grid(staged, out_dir, records)
     print(f"wrote {len(records)} t2va clips under {out_dir}")
     return records
 
 
-def _render_h3_grid(backend, args, out_dir, rows):
+def _sample_request(args, rows):
     scales = parse_sample_scales(getattr(args, "sample_scales", "0,1"))
     prompts = sample_prompts_from_rows(rows, getattr(args, "sample_max_rows", None))
     duration = float(getattr(args, "sample_duration", DEFAULT_SAMPLE_DURATION))
@@ -374,6 +375,31 @@ def _render_h3_grid(backend, args, out_dir, rows):
     seed = int(args.seed if sample_seed is None else sample_seed)
     height, width = h3_canvas_hw(short_side)
     live_frames = h3_num_frames(duration, fps)
+    return {
+        "dummy": bool(args.dummy),
+        "seed": seed,
+        "scales": scales,
+        "prompts": prompts,
+        "guidance": 0.0,
+        "duration": duration,
+        "fps": fps,
+        "num_frames": 2 if args.dummy else live_frames,
+        "short_side": short_side,
+        "height": 8 if args.dummy else height,
+        "width": 8 if args.dummy else width,
+    }
+
+
+def _sha256(path):
+    with path.open("rb") as stream:
+        return hashlib.file_digest(stream, "sha256").hexdigest()
+
+
+def _render_h3_grid(backend, out_dir, request, *, fit_binding=None):
+    scales, prompts = request["scales"], request["prompts"]
+    dummy, seed = request["dummy"], request["seed"]
+    duration, fps, short_side = request["duration"], request["fps"], request["short_side"]
+    out_dir.mkdir(parents=True, exist_ok=True)
     records: list[dict] = []
     slug_counts = Counter(_slug(prompt) for prompt in prompts)
     for index, prompt in enumerate(prompts):
@@ -384,7 +410,7 @@ def _render_h3_grid(backend, args, out_dir, rows):
             result = backend.generate_t2va(
                 prompt,
                 scale=float(scale),
-                num_frames=None if args.dummy else live_frames,
+                num_frames=None if dummy else request["num_frames"],
                 duration=duration,
                 fps=fps,
                 short_side=short_side,
@@ -410,7 +436,7 @@ def _render_h3_grid(backend, args, out_dir, rows):
                 path,
                 frames,
                 fps=fps,
-                dummy=bool(args.dummy),
+                dummy=dummy,
                 audio=audio,
                 sampling_rate=result.get("sampling_rate"),
             )
@@ -418,41 +444,147 @@ def _render_h3_grid(backend, args, out_dir, rows):
                 "prompt": prompt,
                 "scale": float(scale),
                 "path": path.name,
+                "sha256": _sha256(path),
                 "seed": seed,
                 "guidance": 0.0,
                 "duration": duration,
                 "fps": fps,
-                "num_frames": int(result.get("num_frames") or live_frames),
-                "height": int(result.get("height") or height),
-                "width": int(result.get("width") or width),
+                "num_frames": int(result.get("num_frames") or request["num_frames"]),
+                "height": int(result.get("height") or request["height"]),
+                "width": int(result.get("width") or request["width"]),
                 "short_side": short_side,
-                "dummy": bool(args.dummy),
+                "dummy": dummy,
             })
-    payload = {
-        "dummy": bool(args.dummy),
-        "seed": seed,
-        "scales": scales,
-        "prompts": prompts,
-        "guidance": 0.0,
-        "duration": duration,
-        "fps": fps,
-        "num_frames": 2 if args.dummy else live_frames,
-        "short_side": short_side,
-        "height": 8 if args.dummy else height,
-        "width": 8 if args.dummy else width,
-        "samples": records,
-    }
+    payload = dict(request, samples=records)
+    if fit_binding is not None:
+        payload.update(fit_binding)
     (out_dir / "final_meta.json").write_text(json.dumps(payload, indent=2))
     return records
 
 
+def _publish_grid(staged, out_dir, records):
+    out_dir.mkdir(parents=True, exist_ok=True)
+    manifest = out_dir / "final_meta.json"
+    # A reader can trust the manifest only after the whole grid was installed.
+    manifest.unlink(missing_ok=True)
+    for record in records:
+        name = record["path"]
+        (staged / name).replace(out_dir / name)
+    (staged / manifest.name).replace(manifest)
+
+
+def _retain_fit(save_dir, backend, sidecar, sample_request):
+    checkpoints = save_dir / "checkpoints"
+    checkpoints.mkdir(parents=True, exist_ok=True)
+    model_id = sidecar["model_id"]
+    if Path(model_id).is_dir():
+        model_id = str(Path(model_id).resolve())
+    with TemporaryDirectory(dir=checkpoints) as temporary:
+        staged = Path(temporary)
+        backend.save_trained(str(staged / "adapter"))
+        weights = staged / "adapter.safetensors"
+        fit = dict(
+            schema=FIT_SCHEMA, training=sidecar, samples=sample_request,
+            model_id=model_id, weights_sha256=_sha256(weights),
+        )
+        manifest = json.dumps(fit, sort_keys=True, indent=2).encode() + b"\n"
+        (staged / "fit.json").write_bytes(manifest)
+        checkpoint = checkpoints / hashlib.sha256(manifest).hexdigest()
+        with FileLock(save_dir / ".publish.lock"):
+            if not checkpoint.exists():
+                staged.rename(checkpoint)
+        fit_path = checkpoint / "fit.json"
+    print(f"saved fit {fit_path}")
+    return fit_path
+
+
+def _read_fit(fit_path):
+    manifest = fit_path.read_bytes()
+    fit = json.loads(manifest)
+    if (not isinstance(fit, dict) or fit.get("schema") != FIT_SCHEMA
+            or hashlib.sha256(manifest).hexdigest() != fit_path.parent.name):
+        raise ValueError("saved fit manifest differs from its checkpoint identity")
+    return fit
+
+
+def _grid_uses_adapter(manifest, target):
+    if not manifest.is_file():
+        return False
+    try:
+        recorded = json.loads(manifest.read_text()).get("adapter")
+    except (json.JSONDecodeError, AttributeError):
+        recorded = None
+    if not isinstance(recorded, dict):
+        # A legacy grid has no adapter pin. Replacing the prior fit
+        # invalidates its publication marker.
+        return target.is_file()
+    return recorded.get("path") == target.name
+
+
+def _publish_fit(fit_path, save_dir, *, backend=None, device=None, encoder_device=None):
+    fit = _read_fit(fit_path)
+    sidecar = fit["training"].copy()
+    name = sidecar["name"]
+    if not name or Path(name).name != name or name == "..":
+        raise ValueError("H3 run name must be a file name")
+    save_dir.mkdir(parents=True, exist_ok=True)
+    target = save_dir / f"{name}_lora.safetensors"
+    metadata = save_dir / f"{name}_last.json"
+    samples = save_dir / "samples"
+    manifest = samples / "final_meta.json"
+    adapter = dict(path=target.name, sha256=fit["weights_sha256"])
+    fit_binding = dict(adapter=adapter, fit_sha256=fit_path.parent.name)
+    sidecar.update(fit_binding)
+    sidecar["fit_checkpoint"] = os.path.relpath(fit_path, save_dir)
+
+    with TemporaryDirectory(dir=save_dir) as temporary:
+        staged = Path(temporary)
+        weights = staged / target.name
+        shutil.copyfile(fit_path.with_name("adapter.safetensors"), weights)
+        if _sha256(weights) != adapter["sha256"]:
+            raise ValueError("saved H3 adapter differs from its fit checkpoint checksum")
+        request = fit["samples"]
+        if request is not None:
+            if backend is None:
+                args = argparse.Namespace(**fit["training"])
+                args.model_id = fit["model_id"]
+                args.device = device or args.device
+                args.encoder_device = encoder_device or args.encoder_device
+                torch.manual_seed(int(args.seed))
+                backend = build_backend(args)
+            backend.load_trained(str(weights))
+            staged_samples = staged / "samples"
+            records = _render_h3_grid(backend, staged_samples, request, fit_binding=fit_binding)
+            sidecar["sample_grid"] = {
+                **{key: request[key] for key in ("scales", "guidance", "duration", "fps", "num_frames", "short_side")},
+                "method": "t2va_lora_h3",
+                "n": len(records),
+                "sha256": _sha256(staged_samples / manifest.name),
+            }
+        (staged / metadata.name).write_text(json.dumps(sidecar, indent=2))
+        with FileLock(save_dir / ".publish.lock"):
+            # Install the two discovery markers only after their payloads.
+            metadata.unlink(missing_ok=True)
+            if request is not None or _grid_uses_adapter(manifest, target):
+                manifest.unlink(missing_ok=True)
+            weights.replace(target)
+            if request is not None:
+                _publish_grid(staged_samples, samples, records)
+            (staged / metadata.name).replace(metadata)
+    print(f"wrote {metadata}")
+    return sidecar
+
+
 def train(args: argparse.Namespace, backend: MiniMaxH3Backend | None = None) -> dict:
+    if not args.name or Path(args.name).name != args.name or args.name == "..":
+        raise ValueError("H3 run name must be a file name")
     if float(args.guidance) != 0.0:
         print(
             f"warning: MiniMax-H3 is CFG-distilled; live generate uses guidance 0 "
             f"(got --guidance {args.guidance}). Trainer still runs one forward pass."
         )
     rows = load_slider_rows(args.prompts_file, args.attributes)
+    sample_request = None if getattr(args, "no_sample", False) else _sample_request(args, rows)
     if backend is None:
         torch.manual_seed(int(args.seed))
         backend = build_backend(args)
@@ -601,32 +733,29 @@ def train(args: argparse.Namespace, backend: MiniMaxH3Backend | None = None) -> 
         "history": history[-8:],
     }
     save_dir = Path(args.save_dir or f"models/{args.name}")
-    save_dir.mkdir(parents=True, exist_ok=True)
-    sidecar_path = save_dir / f"{args.name}_last.json"
-    backend.save_trained(str(save_dir / f"{args.name}_lora"))
-    sample_records = []
-    if not getattr(args, "no_sample", False):
-        sample_records = emit_h3_samples(backend, args, save_dir, rows)
-        scales = parse_sample_scales(getattr(args, "sample_scales", "0,1"))
-        duration = float(getattr(args, "sample_duration", DEFAULT_SAMPLE_DURATION))
-        fps = float(getattr(args, "sample_fps", H3_FPS))
-        short_side = int(getattr(args, "sample_short_side", None) or args.short_side)
-        sidecar["sample_grid"] = {
-            "method": "t2va_lora_h3",
-            "scales": scales,
-            "guidance": 0.0,
-            "duration": duration,
-            "fps": fps,
-            "num_frames": 2 if args.dummy else h3_num_frames(duration, fps),
-            "short_side": short_side,
-            "n": len(sample_records),
-        }
-    sidecar_path.write_text(json.dumps(sidecar, indent=2))
-    print(f"wrote {sidecar_path}")
-    return sidecar
+    fit_path = _retain_fit(save_dir, backend, sidecar, sample_request)
+    return _publish_fit(fit_path, save_dir, backend=backend)
 
 
 def main(argv: list[str] | None = None) -> dict:
+    argv = sys.argv[1:] if argv is None else argv
+    if argv[:1] == ["replay-samples"]:
+        parser = argparse.ArgumentParser(
+            prog=f"{Path(sys.argv[0]).name} replay-samples",
+            description="Publish or replay a committed H3 fit without training.",
+        )
+        parser.add_argument("fit", type=Path)
+        parser.add_argument("--save_dir", type=Path)
+        parser.add_argument("--device")
+        parser.add_argument("--encoder_device")
+        replay = parser.parse_args(argv[1:])
+        fit_path = replay.fit.resolve()
+        save_dir = replay.save_dir
+        if save_dir is None:
+            if fit_path.parent.parent.name != "checkpoints":
+                parser.error("use --save_dir for a fit outside its original checkpoints directory")
+            save_dir = fit_path.parents[2]
+        return _publish_fit(fit_path, save_dir, device=replay.device, encoder_device=replay.encoder_device)
     args = parse_args(argv)
     if getattr(args, "diag", False):
         from conceptmod.textsliders.diag_minimax_h3_uni import run_diag

@@ -56,6 +56,15 @@ h3-legacy-uni --help
 python -m pytest --import-mode=importlib tests
 ```
 
+Before encoding, the legacy trainer saves the fitted adapter beside
+`checkpoints/<digest>/fit.json`, which records the requested OFF/ON panel. If encoding or
+publication is interrupted, finish the saved run with
+`h3-legacy-uni replay-samples PATH/TO/fit.json`. The command verifies the saved
+weights and reuses the original ordered prompts, strengths, seed and render
+settings without fitting again. The adapter and sample manifests identify the
+published files by SHA-256. Use a pinned local model snapshot when the base
+model needs to remain identical across runs.
+
 Use installed packages when testing; do not add another product checkout or an
 umbrella `src` directory to `PYTHONPATH`. The package intentionally retains the
 `conceptmod.textsliders` namespace for compatibility. Do not co-install another

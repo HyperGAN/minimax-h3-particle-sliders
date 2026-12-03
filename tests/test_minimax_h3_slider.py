@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 from pathlib import Path
 
@@ -1316,6 +1317,101 @@ def test_seed_replays_initialized_training_weights(tmp_path):
         saved.append(safetensors.torch.load_file(str(next(output.glob("*.safetensors")))))
     assert saved[0].keys() == saved[1].keys()
     assert all(torch.equal(value, saved[1][name]) for name, value in saved[0].items())
+
+
+def test_h3_failed_encode_keeps_last_release_and_replays_saved_fit(tmp_path, monkeypatch):
+    from conceptmod.textsliders import train_lora_minimax_h3 as trainer
+
+    prompts = tmp_path / "prompts.yaml"
+    prompts.write_text("- target: A lamp\n  positive: A bright lamp\n")
+    args = ["--dummy", "--name", "h3", "--steps", "1", "--save_dir", str(tmp_path),
+            "--prompts_file", str(prompts), "--sample_seed", "0"]
+    first = train_main(args + ["--seed", "7"])
+    adapter = tmp_path / first["adapter"]["path"]
+    receipt = tmp_path / "h3_last.json"
+    manifest = tmp_path / "samples/final_meta.json"
+    paths = [adapter, receipt, manifest, *manifest.parent.glob("*.mp4")]
+    original = {path: path.read_bytes() for path in paths}
+
+    encode = trainer.write_h3_sample_mp4
+    with monkeypatch.context() as failure:
+        def interrupted(path, *args, **kwargs):
+            if "scale1" in path.name:
+                raise RuntimeError("encoder stopped")
+            return encode(path, *args, **kwargs)
+
+        failure.setattr(trainer, "write_h3_sample_mp4", interrupted)
+        with pytest.raises(RuntimeError, match="encoder stopped"):
+            train_main(args + ["--seed", "9"])
+    assert {path: path.read_bytes() for path in paths} == original
+
+    [checkpoint] = [path for path in tmp_path.glob("checkpoints/*/fit.json")
+                    if path != tmp_path / first["fit_checkpoint"]]
+    saved = json.loads(checkpoint.read_text())
+    weights = checkpoint.with_name("adapter.safetensors").read_bytes()
+    assert weights != original[adapter]
+    assert saved["training"]["seed"] == 9
+    prompts.unlink()
+    monkeypatch.setattr(torch.optim, "SGD", lambda *a, **kw: pytest.fail("replay must never train"))
+    resumed = train_main(["replay-samples", str(checkpoint)])
+    grid = json.loads(manifest.read_text())
+    assert resumed["steps"] == 1
+    assert resumed["fit_checkpoint"] == str(checkpoint.relative_to(tmp_path))
+    assert resumed["fit_sha256"] == grid["fit_sha256"] == checkpoint.parent.name
+    assert resumed["sample_grid"]["sha256"] == hashlib.sha256(manifest.read_bytes()).hexdigest()
+    assert resumed["adapter"] == grid["adapter"] == {
+        "path": adapter.name, "sha256": hashlib.sha256(weights).hexdigest(),
+    }
+    assert adapter.read_bytes() == weights
+    assert grid["seed"] == 0
+    assert grid["prompts"] == ["A lamp"]
+    assert [case["scale"] for case in grid["samples"]] == [0, 1]
+    for case in grid["samples"]:
+        assert case["sha256"] == hashlib.sha256((manifest.parent / case["path"]).read_bytes()).hexdigest()
+
+    checkpoint.with_name("adapter.safetensors").write_bytes(original[adapter])
+    with pytest.raises(ValueError, match="adapter differs"):
+        train_main(["replay-samples", str(checkpoint)])
+    assert adapter.read_bytes() == weights
+
+
+def test_h3_publication_recovers_after_weights_installed(tmp_path, monkeypatch):
+    args = ["--dummy", "--name", "h3", "--steps", "1", "--save_dir", str(tmp_path),
+            "--sample_max_rows", "1"]
+    first = train_main(args)
+    manifest = tmp_path / "samples/final_meta.json"
+    receipt = tmp_path / "h3_last.json"
+    replace = Path.replace
+    with monkeypatch.context() as failure:
+        def interrupted(source, destination):
+            if destination == manifest:
+                raise RuntimeError("commit interrupted")
+            return replace(source, destination)
+
+        failure.setattr(Path, "replace", interrupted)
+        with pytest.raises(RuntimeError, match="commit interrupted"):
+            train_main(args + ["--seed", "9"])
+    assert not manifest.exists()
+    assert not receipt.exists()
+    [checkpoint] = [path for path in tmp_path.glob("checkpoints/*/fit.json")
+                    if path != tmp_path / first["fit_checkpoint"]]
+    replayed = train_main(["replay-samples", str(checkpoint)])
+    assert replayed["seed"] == 9
+    assert json.loads(receipt.read_text()) == replayed
+    assert json.loads(manifest.read_text())["adapter"] == replayed["adapter"]
+
+
+def test_h3_weights_only_fit_withdraws_grid_for_replaced_adapter(tmp_path):
+    args = ["--dummy", "--name", "h3", "--steps", "1", "--save_dir", str(tmp_path),
+            "--sample_max_rows", "1"]
+    first = train_main(args)
+    manifest = tmp_path / "samples/final_meta.json"
+    assert first["sample_grid"]
+    assert manifest.is_file()
+    weights = train_main(args + ["--no_sample", "--seed", "9"])
+    assert "sample_grid" not in weights
+    assert weights["adapter"] != first["adapter"]
+    assert not manifest.exists()
 
 
 def test_sample_grid_encodes_native_stereo_batch_as_one_clip(tmp_path):
