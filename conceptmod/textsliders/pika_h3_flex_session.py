@@ -302,7 +302,7 @@ def bind(runtime, pairs, *, options, model_identity, shape):
         conditions = torch.eye(len(rows), device=runtime.device)
         critic = HNDLCritic(shape[1], len(rows)).to(runtime.device)
         game = ConditionalParticleGAN(adapter, rows, critic, conditions=conditions, particles=None,
-            response_domain="continuous_vector", preset=options.get("preset", "bispf_optimized"),
+            response_domain="continuous_vector", preset=options.get("preset", "unified_v17"),
             batch_size=options.get("batch", 2), total_steps=options.get("steps", 4), seed=options.get("seed", 7))
         return Binding(game, close, observation=lambda: observe_native(runtime))
     except BaseException as error:
@@ -341,7 +341,7 @@ def validate(options):
         raise ValueError("checkpointing must be boolean")
     if options.get("base_precision", "bfloat16") != "bfloat16":
         raise ValueError("native H3 base precision is bfloat16 with released float32 islands")
-    if options.get("preset", "bispf_optimized") not in ("bispf", "bispf_optimized"):
+    if options.get("preset", "unified_v17") not in ("unified_v17", "bispf", "bispf_optimized"):
         raise ValueError("unsupported official PG preset")
     device = options.get("device", "cpu")
     if not isinstance(device, str) or (device != "cpu" and not re.fullmatch(r"cuda:[0-9]+", device)):

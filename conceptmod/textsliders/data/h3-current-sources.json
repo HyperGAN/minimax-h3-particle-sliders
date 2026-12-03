@@ -5,7 +5,7 @@
   "conceptmod/textsliders/data/config-minimax-h3.yaml": "58f75b2748bbddb4e54a6ceacc7b55ec7626eefee0aba69d1b15f9f57d966cd6",
   "conceptmod/textsliders/data/pika-h3-flex-critic.hndl": "db58a4e586cb5521eef362f0302f9821eeb646fcc5c1fcc04762b97996ed3764",
   "conceptmod/textsliders/data/pika-h3-flex-release.json": "691ceed53156e571af65d86b9437de4f40aa7608a03434519c68091ab18c77de",
-  "conceptmod/textsliders/data/pika-h3-flex-session.json": "f86a6a01a91f0a80d0e883d1fc80ce6153e0381e6f4582b344e5fe48782445ac",
+  "conceptmod/textsliders/data/pika-h3-flex-session.json": "65d724c90dcaa15e13d73b0ec3f97d4e99bf085ad8cb10e705beab3b468947bb",
   "conceptmod/textsliders/data/pika-h3-flex-slider.hndl": "e32094eb55b9178e8c42d7bf483a5915593d5fe6ae3cbca7478559cf80f8dc4c",
   "conceptmod/textsliders/data/prompts-minimax-h3-chiaroscuro.yaml": "0ce05b8da49c94984b8f3266223229b9f9baccf19ac77269f1e73c24dafa4d80",
   "conceptmod/textsliders/data/prompts-minimax-h3.yaml": "05fe2ebee11873c3df00683fc0705c6064d9fbdab254bd0ac5f422cf9f5b7d4b",
@@ -20,6 +20,6 @@
   "conceptmod/textsliders/minimax_h3_legacy_source.py": "efbff1be9add6e58fca6c6c9049636fba55dd710705b44229042d82f69b06607",
   "conceptmod/textsliders/minimax_h3_uni.py": "fd63821a82444243e275ac99a600ad9d642fa38606761201592b6266c22fac8f",
   "conceptmod/textsliders/pika_h3_flex.py": "d58c8e17cfabadbd0420d460ecc953183db775a4a36c95bfb77dccc9b299ad64",
-  "conceptmod/textsliders/pika_h3_flex_session.py": "8f8cd884b17bbabae6723a2b332bf0aedf99538e2f0769bd3efa5129fd81cf60",
+  "conceptmod/textsliders/pika_h3_flex_session.py": "2e5a422a1f41b584f9b00c55adafa77214df97ce0b48427f607e01f871c616c7",
   "conceptmod/textsliders/train_lora_minimax_h3.py": "233293415bbed390ab2001b034fb02571df13f2067a0566c5c12a4644bffdf77"
 }
