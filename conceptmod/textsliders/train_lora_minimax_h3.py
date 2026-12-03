@@ -49,6 +49,7 @@ from conceptmod.textsliders.minimax_h3_backend import (
     h3_num_frames,
     h3_pack_feature_dim,
 )
+from conceptmod.textsliders.minimax_h3_legacy_source import prepare_h3_source
 from conceptmod.textsliders.minimax_h3_uni import (
     DEFAULT_HOLD_MODE,
     HOLD_MODES,
@@ -473,7 +474,7 @@ def _publish_grid(staged, out_dir, records):
     (staged / manifest.name).replace(manifest)
 
 
-def _retain_fit(save_dir, backend, sidecar, sample_request):
+def _retain_fit(save_dir, backend, sidecar, sample_request, base_source):
     checkpoints = save_dir / "checkpoints"
     checkpoints.mkdir(parents=True, exist_ok=True)
     model_id = sidecar["model_id"]
@@ -487,6 +488,8 @@ def _retain_fit(save_dir, backend, sidecar, sample_request):
             schema=FIT_SCHEMA, training=sidecar, samples=sample_request,
             model_id=model_id, weights_sha256=_sha256(weights),
         )
+        if base_source is not None:
+            fit["base_source"] = base_source
         manifest = json.dumps(fit, sort_keys=True, indent=2).encode() + b"\n"
         (staged / "fit.json").write_bytes(manifest)
         checkpoint = checkpoints / hashlib.sha256(manifest).hexdigest()
@@ -534,6 +537,13 @@ def _publish_fit(fit_path, save_dir, *, backend=None, device=None, encoder_devic
     manifest = samples / "final_meta.json"
     adapter = dict(path=target.name, sha256=fit["weights_sha256"])
     fit_binding = dict(adapter=adapter, fit_sha256=fit_path.parent.name)
+    request, base_source = fit["samples"], fit.get("base_source")
+    if base_source is not None:
+        fit_binding["base_source"] = {
+            key: base_source[key] for key in ("kind", "model", "revision") if key in base_source
+        }
+    elif request is not None and not request["dummy"]:
+        fit_binding["base_source"] = {"kind": "legacy-unverified"}
     sidecar.update(fit_binding)
     sidecar["fit_checkpoint"] = os.path.relpath(fit_path, save_dir)
 
@@ -543,11 +553,14 @@ def _publish_fit(fit_path, save_dir, *, backend=None, device=None, encoder_devic
         shutil.copyfile(fit_path.with_name("adapter.safetensors"), weights)
         if _sha256(weights) != adapter["sha256"]:
             raise ValueError("saved H3 adapter differs from its fit checkpoint checksum")
-        request = fit["samples"]
         if request is not None:
             if backend is None:
                 args = argparse.Namespace(**fit["training"])
                 args.model_id = fit["model_id"]
+                if base_source is not None:
+                    args.model_id, _ = prepare_h3_source(args.model_id, args.workflow, base_source)
+                elif not args.dummy:
+                    print("saved fit has no base-model checksum; using its recorded model identifier")
                 args.device = device or args.device
                 args.encoder_device = encoder_device or args.encoder_device
                 torch.manual_seed(int(args.seed))
@@ -585,9 +598,14 @@ def train(args: argparse.Namespace, backend: MiniMaxH3Backend | None = None) -> 
         )
     rows = load_slider_rows(args.prompts_file, args.attributes)
     sample_request = None if getattr(args, "no_sample", False) else _sample_request(args, rows)
+    base_source = None
     if backend is None:
+        runtime_args = args
+        if sample_request is not None and not args.dummy:
+            model, base_source = prepare_h3_source(args.model_id, args.workflow)
+            runtime_args = argparse.Namespace(**dict(vars(args), model_id=model))
         torch.manual_seed(int(args.seed))
-        backend = build_backend(args)
+        backend = build_backend(runtime_args)
     loaded_lora = None
     if getattr(args, "load_h3_lora", None):
         loaded_lora = backend.load_trained(args.load_h3_lora)
@@ -733,7 +751,7 @@ def train(args: argparse.Namespace, backend: MiniMaxH3Backend | None = None) -> 
         "history": history[-8:],
     }
     save_dir = Path(args.save_dir or f"models/{args.name}")
-    fit_path = _retain_fit(save_dir, backend, sidecar, sample_request)
+    fit_path = _retain_fit(save_dir, backend, sidecar, sample_request, base_source)
     return _publish_fit(fit_path, save_dir, backend=backend)
 
 
