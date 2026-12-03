@@ -16,6 +16,7 @@ include conceptmod/textsliders/data/prompts-minimax-h3.yaml
 include conceptmod/textsliders/diag_minimax_h3_uni.py
 include conceptmod/textsliders/h3_cli.py
 include conceptmod/textsliders/minimax_h3_backend.py
+include conceptmod/textsliders/minimax_h3_legacy_source.py
 include conceptmod/textsliders/minimax_h3_uni.py
 include conceptmod/textsliders/pika_h3_flex.py
 include conceptmod/textsliders/pika_h3_flex_session.py

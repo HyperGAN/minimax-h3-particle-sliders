@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 from pathlib import Path
 
 import pytest
@@ -1412,6 +1413,111 @@ def test_h3_weights_only_fit_withdraws_grid_for_replaced_adapter(tmp_path):
     assert "sample_grid" not in weights
     assert weights["adapter"] != first["adapter"]
     assert not manifest.exists()
+
+
+def test_h3_hub_replay_binds_index_and_component_checkout(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+    import huggingface_hub
+    from conceptmod.textsliders import minimax_h3_legacy_source as source
+
+    model, revision = "MiniMaxAI/MiniMax-H3", "a" * 40
+    snapshot = tmp_path / revision
+    (snapshot / "transformer").mkdir(parents=True)
+    (snapshot / "modular_model_index.json").write_text("{}")
+    weights = snapshot / "transformer/model.safetensors"
+    weights.write_bytes(b"fixture")
+    downloads = []
+    resolved = []
+
+    def resolve(repo):
+        resolved.append(repo)
+        return revision
+
+    def checkout(repo, *, revision, allow_patterns):
+        downloads.append((repo, revision, allow_patterns))
+        return str(snapshot)
+
+    def components(root, workflow, **kwargs):
+        assert workflow == "t2va"
+        assert kwargs == ({"revision": revision} if root == model else {"local_files_only": True})
+        return {"transformer": SimpleNamespace(
+            pretrained_model_name_or_path=root, subfolder="transformer", revision=None, variant=None,
+        )}
+
+    monkeypatch.setattr(huggingface_hub, "resolve_revision", resolve)
+    monkeypatch.setattr(huggingface_hub, "snapshot_download", checkout)
+    monkeypatch.setattr(source, "_components", components)
+    path, saved = source.prepare_h3_source(model, "t2va")
+    assert path == str(snapshot)
+    assert saved["kind"] == "hub"
+    assert saved["revision"] == revision
+    assert saved["components"]["transformer"]["files"] == {
+        weights.name: hashlib.sha256(weights.read_bytes()).hexdigest(),
+    }
+    assert source.prepare_h3_source(model, "t2va", saved) == (path, saved)
+    assert resolved == [model]
+    assert len(downloads) == 2
+    for repo, commit, patterns in downloads:
+        assert (repo, commit) == (model, revision)
+        assert "transformer/*" in patterns and "transformer_ref/*" not in patterns
+
+
+def test_h3_live_replay_rejects_replaced_local_component_before_load(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+    from conceptmod.textsliders import minimax_h3_legacy_source as source
+    from conceptmod.textsliders import train_lora_minimax_h3 as trainer
+
+    snapshot = tmp_path / "snapshot"
+    (snapshot / "tokenizer").mkdir(parents=True)
+    (snapshot / "modular_model_index.json").write_text("{}")
+    config = snapshot / "tokenizer/tokenizer.json"
+    config.write_bytes(b"before")
+    report = tmp_path / "run"
+    loaded = []
+
+    def components(path, workflow, **kwargs):
+        assert path == str(snapshot) and kwargs == {"local_files_only": True}
+        return {"tokenizer": SimpleNamespace(
+            pretrained_model_name_or_path=path, subfolder="tokenizer", revision=None, variant=None,
+        )}
+
+    def build(args):
+        loaded.append(args.model_id)
+        return MiniMaxH3Backend(dummy=True)
+
+    monkeypatch.setattr(source, "_components", components)
+    monkeypatch.setattr(trainer, "build_backend", build)
+    monkeypatch.setattr(trainer, "write_h3_sample_mp4", lambda path, *a, **kw: path.write_bytes(b"mp4"))
+    result = train_main(["--steps", "0", "--model_id", str(snapshot),
+                         "--save_dir", str(report), "--sample_max_rows", "1"])
+    assert result["base_source"] == {"kind": "local", "model": str(snapshot)}
+    checkpoint = report / result["fit_checkpoint"]
+    saved = json.loads(checkpoint.read_text())
+    assert saved["base_source"]["components"]["tokenizer"]["files"]
+    replay = ["replay-samples", str(checkpoint)]
+    assert train_main(replay)["base_source"] == result["base_source"]
+    assert loaded == [str(snapshot), str(snapshot)]
+
+    info = config.stat()
+    config.write_bytes(b"after!")
+    os.utime(config, ns=(info.st_atime_ns, info.st_mtime_ns))
+    assert config.stat().st_size == info.st_size and config.stat().st_mtime_ns == info.st_mtime_ns
+    with pytest.raises(ValueError, match="component bytes differ"):
+        train_main(replay)
+    assert loaded == [str(snapshot), str(snapshot)]
+    assert json.loads((report / "samples/final_meta.json").read_text())["base_source"] == result["base_source"]
+
+    # Old sampled receipts can still be played, with their unverified model
+    # source explicit in the newly published metadata.
+    del saved["base_source"]
+    raw = json.dumps(saved).encode()
+    legacy = checkpoint.parent.parent / hashlib.sha256(raw).hexdigest()
+    legacy.mkdir()
+    (legacy / "adapter.safetensors").write_bytes(checkpoint.with_name("adapter.safetensors").read_bytes())
+    (legacy / "fit.json").write_bytes(raw)
+    assert train_main(["replay-samples", str(legacy / "fit.json")])["base_source"] == {
+        "kind": "legacy-unverified",
+    }
 
 
 def test_sample_grid_encodes_native_stereo_batch_as_one_clip(tmp_path):

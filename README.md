@@ -62,8 +62,14 @@ publication is interrupted, finish the saved run with
 `h3-legacy-uni replay-samples PATH/TO/fit.json`. The command verifies the saved
 weights and reuses the original ordered prompts, strengths, seed and render
 settings without fitting again. The adapter and sample manifests identify the
-published files by SHA-256. Use a pinned local model snapshot when the base
-model needs to remain identical across runs.
+published files by SHA-256.
+
+New sampled fits resolve a Hub model to one commit and use the local files for
+its selected workflow. The fit records hashes for the pipeline configuration
+and component files. Replay checks those hashes before loading the model.
+Supply a complete local pipeline snapshot with `--model_id` for configurations
+whose components are packaged separately. Earlier fits retain their saved
+model identifier and mark its provenance as unverified on replay.
 
 Use installed packages when testing; do not add another product checkout or an
 umbrella `src` directory to `PYTHONPATH`. The package intentionally retains the
