@@ -18,6 +18,10 @@ native = [
   "diffusers @ git+https://github.com/huggingface/diffusers.git@d0b9b1b5a540e5f9df2f8ec236347bf9c5aa7d1f",
   "transformers>=5.15,<6", "peft>=0.20,<0.22", "accelerate>=1,<2", "av",
 ]
+anima-v2 = [
+  "particlegan==0.16.2",
+  "particle-sliders-core @ git+https://github.com/HyperGAN/particle-sliders.git@8b5bdc5fa12877ebf9cf4a87b2dbb8f7c60c4c03#subdirectory=packages/particle-sliders-core",
+]
 shared = [
   "particle-sliders-core @ git+https://github.com/HyperGAN/particle-sliders.git@317e0c1c1a234db5d440ab3fad97f50b62e0a04b#subdirectory=packages/particle-sliders-core",
   "particlegan==0.16.0", "hndl==0.10.0",
@@ -26,6 +30,7 @@ shared = [
 test = ["pytest>=8"]
 
 [project.scripts]
+h3-fp4 = "conceptmod.textsliders.h3av.cli:main"
 h3-flex = "conceptmod.textsliders.pika_h3_flex:main"
 h3-legacy-uni = "conceptmod.textsliders.h3_cli:legacy_uni"
 h3-legacy-diag = "conceptmod.textsliders.h3_cli:legacy_diag"
@@ -38,7 +43,7 @@ Repository = "https://github.com/HyperGAN/minimax-h3-particle-sliders"
 Source = "https://github.com/HyperGAN/particle-sliders/tree/fae34ef80f8ad0fbe02e5d9abc3c0e770798d5f7"
 
 [tool.setuptools]
-packages = ["conceptmod", "conceptmod.textsliders"]
+packages = ["conceptmod", "conceptmod.textsliders", "conceptmod.textsliders.h3av"]
 include-package-data = false
 
 [tool.setuptools.package-data]
@@ -47,7 +52,7 @@ include-package-data = false
   "data/prompts-minimax-h3.yaml", "data/prompts-minimax-h3-chiaroscuro.yaml",
   "data/pika-h3-flex-release.json", "data/pika-h3-flex-session.json",
   "data/pika-h3-flex-slider.hndl", "data/pika-h3-flex-critic.hndl",
-  "data/h3-extraction.json", "data/h3-current-sources.json",
+  "data/h3-extraction.json", "data/h3-current-sources.json", "data/h3-anima-v2-sources.json",
   "fibo_critic.hndl", "fibo_projection.hndl", "fibo_hndl_010_sources.json",
 ]
 

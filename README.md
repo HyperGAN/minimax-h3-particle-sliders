@@ -1,5 +1,8 @@
 # MiniMax-H3 particle sliders
 
+Fresh FP4 audiovisual training uses `h3-fp4 train` with the Anima V2 paired-form profile. The original resident FP4 provider owns the native model and decoders. See the [FP4 training setup and verification](docs/anima-v2-fp4-av.md).
+
+
 **Memory (calculated):** public full BF16 AV default training: **2 GPUs, plan96 GiB each /80 GiB RAM**; sampling5s480p: **48/52 GiB**. Separate local FP4 cohort is documented independently. See [MEMORY.md](MEMORY.md) for the complete budgets and assumptions.
 
 

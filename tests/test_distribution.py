@@ -15,12 +15,13 @@ def test_installed_distribution_contains_exact_runtime_and_data():
     manifest = json.loads(resources.joinpath("data/h3-extraction.json").read_text())
     assert manifest["source_commit"] == "fae34ef80f8ad0fbe02e5d9abc3c0e770798d5f7"
     current = json.loads(resources.joinpath("data/h3-current-sources.json").read_text())
-    for name, expected in current.items():
+    cycle28 = json.loads(resources.joinpath("data/h3-anima-v2-sources.json").read_text())
+    for name, expected in (current | cycle28).items():
         installed = Path(dist.locate_file(name))
         assert installed.is_file(), name
         assert hashlib.sha256(installed.read_bytes()).hexdigest() == expected, name
     python_files = {str(p) for p in dist.files if str(p).endswith(".py")}
-    assert python_files == {name for name in current if name.endswith(".py")}
+    assert python_files == {name for name in current | cycle28 if name.endswith(".py")}
     assert not any(str(p).startswith(("particle_sliders/", "hypergan/", "hndl/")) for p in dist.files)
     assert set(resources.joinpath("data").iterdir()).issuperset(resources.joinpath("data", name) for name in
         ("pika-h3-flex-slider.hndl", "pika-h3-flex-critic.hndl", "pika-h3-flex-release.json", "pika-h3-flex-session.json"))
@@ -31,7 +32,7 @@ def test_installed_distribution_contains_exact_runtime_and_data():
 def test_installed_entrypoints_and_legacy_wrappers(monkeypatch):
     dist = distribution("minimax-h3-particle-sliders")
     scripts = {p.name: p for p in dist.entry_points if p.group == "console_scripts"}
-    assert set(scripts) == {"h3-flex", "h3-legacy-uni", "h3-legacy-diag"}
+    assert set(scripts) == {"h3-flex", "h3-fp4", "h3-legacy-uni", "h3-legacy-diag"}
     assert not any(p.group == "particle_sliders.response_backends" for p in dist.entry_points)
     from conceptmod.textsliders import train_lora_minimax_h3, diag_minimax_h3_uni
     calls = []

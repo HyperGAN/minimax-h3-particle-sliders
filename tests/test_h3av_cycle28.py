@@ -1,0 +1,167 @@
+"""CPU native AV positions, complete gradients and deterministic FULL continuation."""
+
+import os
+import socket
+import subprocess
+import sys
+from types import SimpleNamespace
+
+import pytest
+import torch
+
+diffusers = pytest.importorskip("diffusers")
+if not hasattr(diffusers, "MiniMaxH3Transformer3DModel"):
+    pytest.skip(
+        "The installed Diffusers has no MiniMax H3 transformer", allow_module_level=True
+    )
+MiniMaxH3Transformer3DModel = diffusers.MiniMaxH3Transformer3DModel
+if "H3_CYCLE28_TEST_ENGINE" not in os.environ:
+    pytest.importorskip("particle_sliders.anima_v2")
+
+from conceptmod.textsliders.h3av.bank import Bank, pinned_geometry, sites
+from conceptmod.textsliders.h3av.native import _description, serve
+from conceptmod.textsliders.h3av.wire import Channel
+
+
+def model_and_rows():
+    torch.manual_seed(11)
+    model = (
+        MiniMaxH3Transformer3DModel(
+            num_attention_heads=2,
+            attention_head_dim=8,
+            hidden_size=16,
+            num_layers=1,
+            num_refiner_layers=1,
+            ffn_dim=32,
+            in_channels=4,
+            audio_in_channels=2,
+            patch_size=(1, 1, 1),
+            text_dim=8,
+            freq_dim=8,
+            time_embed_hidden_dim=16,
+            time_embed_dim=8,
+            rope_freq_dim=1,
+        )
+        .requires_grad_(False)
+        .eval()
+    )
+    rows = []
+
+    def response(conditions):
+        output = model(**conditions)
+        return torch.cat(
+            (output.sample.flatten(1), output.audio_sample.flatten(1)), dim=1
+        )
+
+    with torch.no_grad():
+        for _ in range(2):
+            prompt = {
+                "hidden_states": torch.randn(1, 2, 4),
+                "audio_hidden_states": torch.randn(1, 2, 2),
+                "encoder_hidden_states": torch.randn(1, 2, 8),
+                "timestep": torch.tensor([0.2, 0.4]),
+                "timestep_indices": torch.tensor([0, 0, 0, 0, 1, 1]),
+                "token_tags": torch.tensor([1, 1, 0, 0, 2, 2]),
+                "position_ids": torch.zeros(6, 3),
+                "text_indices": torch.tensor([0, 1]),
+                "video_indices": torch.tensor([2, 3]),
+                "audio_indices": torch.tensor([4, 5]),
+            }
+            target = response(
+                dict(prompt, encoder_hidden_states=prompt["encoder_hidden_states"] + 2)
+            )
+            rows.append(
+                SimpleNamespace(prompt=prompt, target=target, neutral=response(prompt))
+            )
+    return model, rows, response
+
+
+def test_two_process_native_step_resume_and_raw(tmp_path):
+    torch.set_num_threads(1)
+    model, rows, response = model_and_rows()
+    modules = sites(model)
+    assert len(modules) == 8
+    identity = {
+        "model": "reduced-random-MiniMax-H3",
+        "sites": _description(modules),
+        "layout": [2, 4, 2, 2],
+    }
+    config = {"seed": 9, "steps": 2, "batch": 2, "recipe_overrides": {}}
+
+    def run(output, stop, resume=None):
+        parent, child = socket.socketpair()
+        with parent, child:
+            engine_python = os.getenv("H3_CYCLE28_TEST_ENGINE", sys.executable)
+            isolation = ["-I"] if "H3_CYCLE28_TEST_ENGINE" in os.environ else []
+            process = subprocess.Popen(
+                [
+                    engine_python,
+                    *isolation,
+                    "-m",
+                    "conceptmod.textsliders.h3av.engine",
+                    "--fd",
+                    str(child.fileno()),
+                ],
+                pass_fds=(child.fileno(),),
+            )
+            child.close()
+            channel = Channel(parent)
+            try:
+                profile = pinned_geometry(channel.receive()["core"])
+                bank = Bank(profile, identity["sites"])
+                with bank.attach(modules), bank.scaled(1.0):
+                    adapter = SimpleNamespace(
+                        generated=lambda row: response(row.prompt)
+                    )
+                    steps = serve(
+                        channel,
+                        adapter,
+                        bank,
+                        rows,
+                        {
+                            "config": config,
+                            "identity": identity,
+                            "pairs": [(r.target, r.neutral) for r in rows],
+                            "output": str(output),
+                            "stop_after": stop,
+                            "resume": str(resume) if resume else None,
+                        },
+                        check=lambda _: None,
+                    )
+                    assert steps == stop
+                assert process.wait() == 0
+                return profile
+            finally:
+                channel.close()
+                if process.poll() is None:
+                    process.terminate()
+                    process.wait()
+
+    whole, split = tmp_path / "whole", tmp_path / "split"
+    profile = run(whole, 2)
+    run(split, 1)
+    run(split, 2, resume=split / "training.pt")
+    full = torch.load(split / "training.pt", weights_only=True)
+    assert full["game"]["config"]["pg_version"] == "0.16.2"
+    assert (
+        full["game"]["config"]["sigma"],
+        full["game"]["config"]["response_scale"],
+    ) == (0.15, 1.0)
+    assert full["game"]["completed_steps"] == 2
+    raw = torch.load(split / "adapter.pt", weights_only=True)
+    uninterrupted = torch.load(whole / "adapter.pt", weights_only=True)
+    assert raw["profile"]["spectral_norm"] and raw["completed_steps"] == 2
+    assert all(
+        torch.equal(v, uninterrupted["state"][k]) for k, v in raw["state"].items()
+    )
+    bank = Bank(profile, identity["sites"])
+    bank.load_state_dict(raw["state"])
+    with bank.attach(modules):
+        with torch.no_grad(), bank.scaled(1.0):
+            on = response(rows[0].prompt)
+        with torch.no_grad(), bank.scaled(0.0):
+            off = response(rows[0].prompt)
+    assert torch.equal(off, rows[0].neutral) and torch.isfinite(on).all()
+    assert not torch.equal(on[:, :8], off[:, :8]) and not torch.equal(
+        on[:, 8:], off[:, 8:]
+    )
