@@ -29,3 +29,6 @@ include tests/test_current_core.py
 include tests/test_minimax_h3_slider.py
 include tests/test_pika_h3_flex.py
 include tests/test_pika_h3_flex_session.py
+
+include docs/anima-v2-fp4-av.md
+include tests/test_h3av_cycle28.py
