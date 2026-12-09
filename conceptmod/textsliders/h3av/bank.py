@@ -13,17 +13,27 @@ from torch import nn
 # Only the public trainable geometry loads in the Torch 2.9 provider process.
 # Its original particle_sliders package, training and decoder pins remain intact.
 SOURCES = {
-    "anima_v2.py": "250c0476d66b81bb43192e2487105c5d2f64f10f67b8e3c8d73bc7d043d5fa7e",
-    "reference.py": "2c5809edd3818fab9efdd0c5234ea6b5027de5fc0130155e537950471018a371",
+    "8b5bdc5": (
+        "250c0476d66b81bb43192e2487105c5d2f64f10f67b8e3c8d73bc7d043d5fa7e",
+        "2c5809edd3818fab9efdd0c5234ea6b5027de5fc0130155e537950471018a371",
+    ),
+    "123a1c9": (
+        "c3bc8b34fbde0dfdb72606acc14ac9eba3101d6d20d258c3c1ad67e81dc00f31",
+        "2a091603c531c9a13066aad7ca9754f5412e68babb112d35c0686fa4b06780a5",
+    ),
 }
 
 
 def pinned_geometry(directory):
     directory = Path(directory).resolve(strict=True)
-    for filename, expected in SOURCES.items():
-        if hashlib.sha256((directory / filename).read_bytes()).hexdigest() != expected:
-            raise ValueError(f"Unexpected public cycle28 source for {filename}")
-    name = "_h3av_cycle28_8b5bdc5"
+    hashes = tuple(
+        hashlib.sha256((directory / filename).read_bytes()).hexdigest()
+        for filename in ("anima_v2.py", "reference.py")
+    )
+    revision = next((revision for revision, expected in SOURCES.items() if hashes == expected), None)
+    if revision is None:
+        raise ValueError("Unexpected public cycle28 source closure")
+    name = "_h3av_cycle28_" + revision
     if name in sys.modules and sys.modules[name].__path__ != [str(directory)]:
         raise ValueError(
             "An H3 public geometry module from another source is already loaded"

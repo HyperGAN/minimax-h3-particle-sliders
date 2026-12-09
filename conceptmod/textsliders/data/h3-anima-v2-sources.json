@@ -1,8 +1,8 @@
 {
   "conceptmod/textsliders/h3av/__init__.py": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-  "conceptmod/textsliders/h3av/bank.py": "1ec8f42b8c41bd262c747ccd545a1eb1e7169ccbc12e9ee661f9f8f137a36a5d",
+  "conceptmod/textsliders/h3av/bank.py": "77bdf42b79088a92d4de4108b6c6037acd8d3532f3d241a28b7fbc8c60f0b9b6",
   "conceptmod/textsliders/h3av/cli.py": "fd01159c7653adfb22774fe0fa891fc5d2cd48c64dcbcf7ca7e23255a50c213a",
-  "conceptmod/textsliders/h3av/engine.py": "a6b6ff754e5f3b5c0c3027d965b4f49b79c978ab3685603cbf9f3a8aabadc19c",
-  "conceptmod/textsliders/h3av/native.py": "3621bd27ac38c8e0c755d6ff40b1db048993b518421a87fb3ccacbffa866f0d7",
+  "conceptmod/textsliders/h3av/engine.py": "85310402545c8ca622ca4bf4f3a80594a22754ec14baf3ca2cd0d18f481b8372",
+  "conceptmod/textsliders/h3av/native.py": "32575d78e50b5bc81eeae5cbd9142435b2d5f5ab83f1b738d55ebf4d47937127",
   "conceptmod/textsliders/h3av/wire.py": "db9cd83902df14855326fd1a4329c43f081d0a9b4311f40e3fdc3c629a83628d"
 }

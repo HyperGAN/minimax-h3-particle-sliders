@@ -1,4 +1,4 @@
-"""The official ParticleGAN 0.16.2 owner for H3 video and stereo-audio training."""
+"""The released ParticleGAN owner for H3 video and stereo-audio training."""
 
 from argparse import ArgumentParser
 from dataclasses import dataclass

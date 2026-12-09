@@ -2,7 +2,7 @@
 
 The fresh product command is `h3-fp4 train`. The existing original FP4 owner loads the 480p, five-second Pika H3 model, packed block-64 FP4 base and frozen Pika adapter. Cycle28 adds rank-16, width-96 branches sharing one 256×4 cloud to the native Q/K/V/O of all 50 transformer and two refiner blocks. The existing rank-8 HNDL branches stay at strength zero. Their original forward ownership, chunking and model checks continue to operate.
 
-The shared engine uses ParticleGAN 0.16.2, unified_v17, sigma 0.15, response scale 1 and RAW weights. A single spectrally normalized width-128 pair encoder scores each real AV position against its own neutral. H3 supplies 96 features per video patch and 32 per stereo-audio row. The encoder pads the audio rows with constant zeros when evaluating the shared MLP, then averages over actual video and audio positions. The native response, generated noise and gradient keep every original coordinate.
+The shared engine uses ParticleGAN 0.17.0, unified_v17, sigma 0.15, response scale 1 and RAW weights. A single spectrally normalized width-128 pair encoder scores each real AV position against its own neutral. H3 supplies 96 features per video patch and 32 per stereo-audio row. The encoder pads the audio rows with constant zeros when evaluating the shared MLP, then averages over actual video and audio positions. The native response, generated noise and gradient keep every original coordinate.
 
 ## Run in the staged environments
 
