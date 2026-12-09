@@ -1,6 +1,8 @@
 """CPU native AV positions, complete gradients and deterministic FULL continuation."""
 
 import os
+from contextlib import contextmanager
+from pathlib import Path
 import socket
 import subprocess
 import sys
@@ -19,6 +21,7 @@ if "H3_CYCLE28_TEST_ENGINE" not in os.environ:
     pytest.importorskip("particle_sliders.anima_v2")
 
 from conceptmod.textsliders.h3av.bank import Bank, pinned_geometry, sites
+from conceptmod.textsliders.h3av import native
 from conceptmod.textsliders.h3av.native import _description, serve
 from conceptmod.textsliders.h3av.wire import Channel
 
@@ -74,6 +77,46 @@ def model_and_rows():
                 SimpleNamespace(prompt=prompt, target=target, neutral=response(prompt))
             )
     return model, rows, response
+
+
+def test_released_core_geometry_opens_raw_before_any_update(tmp_path, monkeypatch):
+    from particle_sliders import anima_v2
+
+    model, rows, response = model_and_rows()
+    modules = sites(model)
+    geometry_root = Path(anima_v2.__file__).parent
+    profile = pinned_geometry(geometry_root)
+    assert profile.PG_VERSION == "0.17.0"
+    assert profile.PRESET == "unified_v17"
+    base = rows[0].neutral
+    runtime = SimpleNamespace(
+        identity={"source": "reduced native H3"},
+        device=torch.device("cpu"),
+        render_latents=lambda prompt, **_: response(prompt),
+    )
+    layout = [2, 4, 2, 2]
+
+    @contextmanager
+    def fixture_runtime(*_):
+        yield runtime, modules, layout
+
+    monkeypatch.setattr(native, "runtime_scope", fixture_runtime)
+    monkeypatch.setattr(native, "_layout", lambda shape: shape)
+    artifact = tmp_path / "adapter.pt"
+    site_description = _description(modules)
+    torch.save({
+        "schema": "H3-FP4-anima-v2-RAW",
+        "host": {"runtime": runtime.identity, "sites": site_description, "layout": layout,
+                 "product_sources": native._product_sources()},
+        "profile": profile.geometry(),
+        "completed_steps": 0,
+        "state": Bank(profile, site_description).state_dict(),
+    }, artifact)
+    actual = native.render_latents(
+        None, artifact=artifact, core_directory=geometry_root, options={},
+        prompt=rows[0].prompt, seed=0, strength=1.0,
+    )
+    torch.testing.assert_close(actual, base, rtol=0, atol=0)
 
 
 def test_two_process_native_step_resume_and_raw(tmp_path):
@@ -142,7 +185,7 @@ def test_two_process_native_step_resume_and_raw(tmp_path):
     run(split, 1)
     run(split, 2, resume=split / "training.pt")
     full = torch.load(split / "training.pt", weights_only=True)
-    assert full["game"]["config"]["pg_version"] == "0.16.2"
+    assert full["game"]["config"]["pg_version"] == "0.17.0"
     assert (
         full["game"]["config"]["sigma"],
         full["game"]["config"]["response_scale"],

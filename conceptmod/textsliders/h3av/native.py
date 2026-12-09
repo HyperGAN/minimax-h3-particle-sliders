@@ -146,6 +146,8 @@ def _fit(runner, runtime, modules, rows, shape, job, *, engine_python):
         channel = Channel(parent)
         try:
             winner = pinned_geometry(channel.receive()["core"])
+            if winner.PG_VERSION != "0.17.0":
+                raise ValueError("H3 fitting requires the ParticleGAN 0.17.0 engine")
             bank = Bank(winner, _description(modules), device=runtime.device)
             with ExitStack() as cleanup:
                 cleanup.enter_context(bank.attach(modules))
@@ -256,6 +258,17 @@ def _product_sources():
     }
 
 
+def _replay_source_matches(sources):
+    # The 0.16.2 worker exported the same native response and adapter geometry.
+    # Keep its full source set for RAW replay; FULL still binds the original worker.
+    return sources == _product_sources() or sources == {
+        "native.py": "3621bd27ac38c8e0c755d6ff40b1db048993b518421a87fb3ccacbffa866f0d7",
+        "bank.py": "1ec8f42b8c41bd262c747ccd545a1eb1e7169ccbc12e9ee661f9f8f137a36a5d",
+        "engine.py": "a6b6ff754e5f3b5c0c3027d965b4f49b79c978ab3685603cbf9f3a8aabadc19c",
+        "wire.py": "db9cd83902df14855326fd1a4329c43f081d0a9b4311f40e3fdc3c629a83628d",
+    }
+
+
 @contextmanager
 def _renderer(runner, artifact, core_directory, options):
     winner = pinned_geometry(core_directory)
@@ -273,7 +286,7 @@ def _renderer(runner, artifact, core_directory, options):
             identity["runtime"] != runtime.identity
             or identity["sites"] != _description(modules)
             or identity["layout"] != _layout(shape)
-            or identity["product_sources"] != _product_sources()
+            or not _replay_source_matches(identity["product_sources"])
         ):
             raise ValueError(
                 "H3 RAW differs from the original FP4 base, sites, layout or execution code"
