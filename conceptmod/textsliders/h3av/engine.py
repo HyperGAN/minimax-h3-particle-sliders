@@ -1,4 +1,8 @@
-"""The released ParticleGAN owner for H3 video and stereo-audio training."""
+"""The released ParticleGAN owner for H3 video and stereo-audio training.
+
+Fresh fits use the shared-net joint2 stamp (particle-joint2-r16-v1). Archived
+anima-2b-v2 cycle28 FULLs still resume through their own profile and game.
+"""
 
 from argparse import ArgumentParser
 from dataclasses import dataclass
@@ -6,16 +10,17 @@ from pathlib import Path
 from socket import socket
 
 import torch
-from particle_sliders import anima_v2 as winner
+from particle_sliders import anima_v2, joint2
 from particle_sliders.anima_v2_game import AnimaV2Game
+from particle_sliders.joint2_game import Joint2Game
 from particle_sliders.lifecycle import atomic_save
 from torch.nn.functional import pad
 
-from .bank import Bank
+from .bank import CYCLE28, JOINT2, Bank
 from .wire import Channel
 
 
-class AVCritic(winner.PairedFormCritic):
+class _AVField:
     """Keep true native positions and one shared psi for both candidate/reference and AV."""
 
     def __init__(self, layout):
@@ -44,6 +49,21 @@ class AVCritic(winner.PairedFormCritic):
         reference, neutral = (self.field(part) for part in condition.chunk(2, dim=1))
         packed = torch.cat((reference.flatten(1), neutral.flatten(1)), dim=1)
         return super().forward(self.field(response), packed)
+
+
+class AVCritic(_AVField, anima_v2.PairedFormCritic):
+    """Archived cycle28 paired-form critic over the native AV positions."""
+
+
+class AVJoint2Critic(_AVField, joint2.JointComparatorCritic):
+    """Plain joint2 comparator over the native AV positions (H3 carries no memory channel)."""
+
+
+# formulation -> (profile module, critic, game, packet schema stem)
+PROFILES = {
+    JOINT2: (joint2, AVJoint2Critic, Joint2Game, "H3-FP4-joint2"),
+    CYCLE28: (anima_v2, AVCritic, AnimaV2Game, "H3-FP4-anima-v2"),
+}
 
 
 @dataclass
@@ -87,9 +107,12 @@ class Backend:
 
 
 def train(channel):
-    channel.send({"core": str(Path(winner.__file__).resolve().parent)})
+    channel.send({"core": str(Path(joint2.__file__).resolve().parent)})
     job = channel.receive()
     config, identity = job["config"], job["identity"]
+    if job.get("profile") not in PROFILES:
+        raise ValueError("H3 job must name the joint2 or archived cycle28 formulation")
+    winner, Critic, Game, schema = PROFILES[job["profile"]]
     if "product_sources" in identity:
         from .native import _product_sources
 
@@ -117,12 +140,12 @@ def train(channel):
         )
         torch.manual_seed(config["seed"])
         bank = Bank(winner, identity["sites"])
-        critic = AVCritic(identity["layout"])
+        critic = Critic(identity["layout"])
         backend = Backend(channel, bank, identity)
         contract = {"profile": winner.geometry(), "training": config, "host": identity}
         if packet:
             if (
-                packet.get("schema") != "H3-FP4-anima-v2-FULL"
+                packet.get("schema") != schema + "-FULL"
                 or packet.get("contract") != contract
             ):
                 raise ValueError("H3 FULL model, recipe, layout or source differs")
@@ -140,7 +163,7 @@ def train(channel):
         condition = winner.pair_condition(
             torch.cat([r.target for r in rows]), torch.cat([r.neutral for r in rows])
         )
-        game = AnimaV2Game(
+        game = Game(
             backend,
             rows,
             critic,
@@ -165,7 +188,7 @@ def train(channel):
             atomic_save(
                 full,
                 {
-                    "schema": "H3-FP4-anima-v2-FULL",
+                    "schema": schema + "-FULL",
                     "contract": contract,
                     "initialization": init,
                     "game": game.state_dict(),
@@ -175,7 +198,7 @@ def train(channel):
         atomic_save(
             raw,
             {
-                "schema": "H3-FP4-anima-v2-RAW",
+                "schema": schema + "-RAW",
                 "host": identity,
                 "profile": winner.geometry(),
                 "completed_steps": game.completed_steps,

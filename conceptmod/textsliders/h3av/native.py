@@ -1,4 +1,4 @@
-"""Run cycle28 on the owner's original resident FP4 H3 pipeline.
+"""Run the joint2 winner (fresh) or replay archived cycle28 on the owner's original resident FP4 H3 pipeline.
 
 Call fit inside the original minimax_h3_fp4 Runner. Only the optimizer worker
 uses the new core/PyTorch environment. The native host keeps its published
@@ -15,7 +15,7 @@ from pathlib import Path
 
 import torch
 
-from .bank import Bank, pinned_geometry, sites
+from .bank import CYCLE28, JOINT2, Bank, pinned_geometry, sites
 from .wire import Channel
 
 NATIVE_SHA = "3039c0de53c703a3471edba8729f5df2a8c6cb80bcec894736ab7793022b2533"
@@ -44,7 +44,7 @@ def _layout(shape):
 def runtime_scope(runner, options):
     from minimax_h3_fp4.ownership import require_owner
 
-    if require_owner("before H3 cycle28 opening") is not runner:
+    if require_owner("before H3 paired opening") is not runner:
         raise RuntimeError("The supplied runner does not own the original FP4 scope")
     from minimax_h3_fp4 import lifecycle, native
 
@@ -91,7 +91,7 @@ def serve(channel, adapter, bank, rows, job, *, check):
         operation = request["operation"]
         if operation == "done":
             return request["completed_steps"]
-        check("H3 cycle28 " + operation)
+        check("H3 paired " + operation)
         if operation == "load":
             bank.load_state_dict(request["state"], strict=True)
             recorded.clear()
@@ -145,7 +145,7 @@ def _fit(runner, runtime, modules, rows, shape, job, *, engine_python):
         child.close()
         channel = Channel(parent)
         try:
-            winner = pinned_geometry(channel.receive()["core"])
+            winner = pinned_geometry(channel.receive()["core"], job["profile"])
             if winner.PG_VERSION != "0.17.0":
                 raise ValueError("H3 fitting requires the ParticleGAN 0.17.0 engine")
             bank = Bank(winner, _description(modules), device=runtime.device)
@@ -186,12 +186,18 @@ def fit(
     lr=None,
     d_lr_mult=None,
     prior_lr_mult=None,
+    formulation=JOINT2,
 ):
-    """Default fresh FP4 training, or strict continuation of this profile's FULL."""
+    """Default fresh joint2 FP4 training, or strict continuation of a FULL of the named formulation.
+
+    Resume an archived cycle28 FULL with ``formulation="anima-2b-v2"``.
+    """
     if not Path(engine_python).is_file():
         raise ValueError(
-            "Provide the Python executable with the installed Anima V2 training extra"
+            "Provide the Python executable with the installed joint2 training extra"
         )
+    if formulation not in (JOINT2, CYCLE28):
+        raise ValueError("H3 fitting uses the joint2 stamp or resumes an archived cycle28 FULL")
     if type(steps) is not int or steps < 1 or type(batch) is not int or batch < 2:
         raise ValueError("Expected positive steps and batch of at least two")
     if stop_after is not None and (
@@ -231,6 +237,7 @@ def fit(
             "critic_positions": "one per native video patch / stereo audio row, shared zero-padded psi",
         }
         job = {
+            "profile": formulation,
             "config": {
                 "steps": steps,
                 "batch": batch,
@@ -258,35 +265,52 @@ def _product_sources():
     }
 
 
-def _replay_source_matches(sources):
-    # The 0.16.2 worker exported the same native response and adapter geometry.
-    # Keep its full source set for RAW replay; FULL still binds the original worker.
-    return sources == _product_sources() or sources == {
+# Earlier workers exported the same native response and cycle28 adapter geometry.
+# Keep their full source sets for RAW replay; FULL still binds the original worker.
+_ARCHIVED_SOURCES = (
+    # 0.16.2 worker
+    {
         "native.py": "3621bd27ac38c8e0c755d6ff40b1db048993b518421a87fb3ccacbffa866f0d7",
         "bank.py": "1ec8f42b8c41bd262c747ccd545a1eb1e7169ccbc12e9ee661f9f8f137a36a5d",
         "engine.py": "a6b6ff754e5f3b5c0c3027d965b4f49b79c978ab3685603cbf9f3a8aabadc19c",
         "wire.py": "db9cd83902df14855326fd1a4329c43f081d0a9b4311f40e3fdc3c629a83628d",
-    }
+    },
+    # ParticleGAN 0.17.0 cycle28 worker (b62cf7d), before the joint2 port
+    {
+        "native.py": "32575d78e50b5bc81eeae5cbd9142435b2d5f5ab83f1b738d55ebf4d47937127",
+        "bank.py": "77bdf42b79088a92d4de4108b6c6037acd8d3532f3d241a28b7fbc8c60f0b9b6",
+        "engine.py": "85310402545c8ca622ca4bf4f3a80594a22754ec14baf3ca2cd0d18f481b8372",
+        "wire.py": "db9cd83902df14855326fd1a4329c43f081d0a9b4311f40e3fdc3c629a83628d",
+    },
+)
+RAW_SCHEMAS = {"H3-FP4-joint2-RAW": JOINT2, "H3-FP4-anima-v2-RAW": CYCLE28}
+
+
+def _replay_source_matches(sources, formulation=CYCLE28):
+    if sources == _product_sources():
+        return True
+    # Only cycle28 RAWs predate this worker revision.
+    return formulation == CYCLE28 and sources in _ARCHIVED_SOURCES
 
 
 @contextmanager
 def _renderer(runner, artifact, core_directory, options):
-    winner = pinned_geometry(core_directory)
     packet = torch.load(artifact, weights_only=True, map_location="cpu")
-    if (
-        packet.get("schema") != "H3-FP4-anima-v2-RAW"
-        or packet.get("profile") != winner.geometry()
-    ):
+    formulation = RAW_SCHEMAS.get(packet.get("schema"))
+    if formulation is None:
         raise ValueError(
-            "Expected a cycle28 H3 RAW; historical artifacts retain their original runner"
+            "Expected a joint2 or cycle28 H3 RAW; historical artifacts retain their original runner"
         )
+    winner = pinned_geometry(core_directory, formulation)
+    if packet.get("profile") != winner.geometry():
+        raise ValueError("H3 RAW geometry differs from its recorded formulation")
     with runtime_scope(runner, options) as (runtime, modules, shape):
         identity = packet["host"]
         if (
             identity["runtime"] != runtime.identity
             or identity["sites"] != _description(modules)
             or identity["layout"] != _layout(shape)
-            or not _replay_source_matches(identity["product_sources"])
+            or not _replay_source_matches(identity["product_sources"], formulation)
         ):
             raise ValueError(
                 "H3 RAW differs from the original FP4 base, sites, layout or execution code"
@@ -344,7 +368,7 @@ def render_pair(
     }
     with _renderer(runner, artifact, core_directory, options) as (runtime, bank):
         for label, amount in (("OFF", 0.0), ("ON", strength)):
-            runner.check("before H3 cycle28 denoise")
+            runner.check("before H3 paired denoise")
             with bank.scaled(amount), torch.no_grad():
                 values = runtime.render_latents(prompt, strength=0.0, seed=seed)
             path = root / (label + "-latents.pt")
