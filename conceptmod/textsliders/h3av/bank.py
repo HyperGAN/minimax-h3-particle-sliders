@@ -1,4 +1,4 @@
-"""Cycle28 G state shared by the game and the original packed, two-device H3 host."""
+"""Shared-net joint2 (fresh) and archived cycle28 G state for the packed, two-device H3 host."""
 
 import hashlib
 import importlib
@@ -10,30 +10,59 @@ from types import ModuleType
 import torch
 from torch import nn
 
+JOINT2 = "particle-joint2-r16-v1"
+CYCLE28 = "anima-2b-v2"
+
 # Only the public trainable geometry loads in the Torch 2.9 provider process.
 # Its original particle_sliders package, training and decoder pins remain intact.
+# Each closure lists the module and every core file it imports, by sha256.
 SOURCES = {
-    "8b5bdc5": (
-        "250c0476d66b81bb43192e2487105c5d2f64f10f67b8e3c8d73bc7d043d5fa7e",
-        "2c5809edd3818fab9efdd0c5234ea6b5027de5fc0130155e537950471018a371",
+    CYCLE28: (
+        "anima_v2",
+        ("anima_v2.py", "reference.py"),
+        {
+            "8b5bdc5": (
+                "250c0476d66b81bb43192e2487105c5d2f64f10f67b8e3c8d73bc7d043d5fa7e",
+                "2c5809edd3818fab9efdd0c5234ea6b5027de5fc0130155e537950471018a371",
+            ),
+            "123a1c9": (
+                "c3bc8b34fbde0dfdb72606acc14ac9eba3101d6d20d258c3c1ad67e81dc00f31",
+                "2a091603c531c9a13066aad7ca9754f5412e68babb112d35c0686fa4b06780a5",
+            ),
+            # Same anima_v2.py; reference.py only adds the joint2 critic after RoutedMLP.
+            "81cd83f": (
+                "c3bc8b34fbde0dfdb72606acc14ac9eba3101d6d20d258c3c1ad67e81dc00f31",
+                "76bc660d83b1083b65b6968587d7a63ecef1b552a623a70e45f7625346d6c027",
+            ),
+        },
     ),
-    "123a1c9": (
-        "c3bc8b34fbde0dfdb72606acc14ac9eba3101d6d20d258c3c1ad67e81dc00f31",
-        "2a091603c531c9a13066aad7ca9754f5412e68babb112d35c0686fa4b06780a5",
+    JOINT2: (
+        "joint2",
+        ("joint2.py", "anima_v2.py", "reference.py"),
+        {
+            "81cd83f": (
+                "ee8de260250d4595eaccf8b5457f6022cefbea310c42eb20b63411a96ed5ef75",
+                "c3bc8b34fbde0dfdb72606acc14ac9eba3101d6d20d258c3c1ad67e81dc00f31",
+                "76bc660d83b1083b65b6968587d7a63ecef1b552a623a70e45f7625346d6c027",
+            ),
+        },
     ),
 }
 
 
-def pinned_geometry(directory):
+def pinned_geometry(directory, formulation=CYCLE28):
+    if formulation not in SOURCES:
+        raise ValueError(f"Unknown H3 formulation {formulation!r}")
+    module, filenames, revisions = SOURCES[formulation]
     directory = Path(directory).resolve(strict=True)
     hashes = tuple(
         hashlib.sha256((directory / filename).read_bytes()).hexdigest()
-        for filename in ("anima_v2.py", "reference.py")
+        for filename in filenames
     )
-    revision = next((revision for revision, expected in SOURCES.items() if hashes == expected), None)
+    revision = next((revision for revision, expected in revisions.items() if hashes == expected), None)
     if revision is None:
-        raise ValueError("Unexpected public cycle28 source closure")
-    name = "_h3av_cycle28_" + revision
+        raise ValueError(f"Unexpected public {module} source closure")
+    name = f"_h3av_{module}_{revision}"
     if name in sys.modules and sys.modules[name].__path__ != [str(directory)]:
         raise ValueError(
             "An H3 public geometry module from another source is already loaded"
@@ -42,19 +71,29 @@ def pinned_geometry(directory):
         package = ModuleType(name)
         package.__path__ = [str(directory)]
         sys.modules[name] = package
-    return importlib.import_module(name + ".anima_v2")
+    return importlib.import_module(name + "." + module)
 
 
 class Bank(nn.Module):
     def __init__(self, profile, sites, device="cpu"):
         super().__init__()
         self.sites = tuple(tuple(site) for site in sites)
+        self.formulation = profile.PROFILE
         self.particles = profile.shared_particles(device=device)
+        if self.formulation == JOINT2:
+            # The bank owns the ONE shared mixing net; branches hold it unregistered.
+            self.net = profile.shared_net(device=device)
+
+            def branch(inputs, outputs):
+                return profile.SharedNetBranch(inputs, outputs, self.net)
+
+        elif self.formulation == CYCLE28:
+            branch = profile.Cycle28Branch
+        else:
+            raise ValueError(f"Unknown H3 formulation {self.formulation!r}")
         self.branches = nn.ModuleList(
             [
-                profile.Cycle28Branch(inputs, outputs).to(
-                    device=device, dtype=torch.float32
-                )
+                branch(inputs, outputs).to(device=device, dtype=torch.float32)
                 for _, inputs, outputs in self.sites
             ]
         )
