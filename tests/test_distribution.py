@@ -20,7 +20,12 @@ def test_installed_distribution_contains_exact_runtime_and_data():
         installed = Path(dist.locate_file(name))
         assert installed.is_file(), name
         assert hashlib.sha256(installed.read_bytes()).hexdigest() == expected, name
-    python_files = {str(p) for p in dist.files if str(p).endswith(".py")}
+    # Count the distribution's own top-level packages. A wheel RECORD holds only
+    # these; an editable checkout resolves the in-tree egg-info, whose SOURCES.txt
+    # also lists the sdist's tests/.
+    top_level = set(dist.read_text("top_level.txt").split())
+    python_files = {str(p) for p in dist.files
+                    if str(p).endswith(".py") and str(p).split("/")[0] in top_level}
     assert python_files == {name for name in current | cycle28 if name.endswith(".py")}
     assert not any(str(p).startswith(("particle_sliders/", "hypergan/", "hndl/")) for p in dist.files)
     assert set(resources.joinpath("data").iterdir()).issuperset(resources.joinpath("data", name) for name in

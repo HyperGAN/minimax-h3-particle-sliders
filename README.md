@@ -41,8 +41,8 @@ The `native` extra records the exact reviewed Diffusers commit; its other
 dependencies are compatibility ranges, not a complete reproducibility lock.
 Native loading also verifies the pinned source hashes and local model manifests.
 
-The optional `shared` lane uses core 0.16.0 at
-`317e0c1c1a234db5d440ab3fad97f50b62e0a04b` and ParticleGAN 0.16.0. New synthetic shared sessions use its stock
+The optional `shared` lane uses core 0.17.0 at
+`0f72a7fdb1364dacead7807a03224cee807d760d` and ParticleGAN 0.17.0. New synthetic shared sessions use its stock
 Unified v17 recipe. The product declares HNDL 0.10.0 and HyperGAN at
 `5f368a3770cf5bdae0448995c9f76e29af8049f7` directly. The installed core
 closure is verified before forming a session. Older artifacts retain the

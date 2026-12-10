@@ -1,6 +1,6 @@
 """Source/CPU software fixtures; never a pretrained H3 or audiovisual run.
 
-Requires the installed Particle Sliders core 0.16.0.
+Requires the installed Particle Sliders core 0.17.0.
 Run with ``-o pythonpath=.`` in the separately qualified shared environment.
 """
 from copy import deepcopy
@@ -17,8 +17,8 @@ try:
     core_version = version("particle-sliders-core")
 except PackageNotFoundError:
     pytest.skip("shared H3 fixture requires installed particle-sliders-core distribution metadata", allow_module_level=True)
-if core_version != "0.16.0":
-    pytest.skip("shared H3 fixture requires reviewed core0.16.0; installed version is " + core_version, allow_module_level=True)
+if core_version != "0.17.0":
+    pytest.skip("shared H3 fixture requires reviewed core0.17.0; installed version is " + core_version, allow_module_level=True)
 diffusers = pytest.importorskip("diffusers", reason="shared H3 fixture requires Pika-native Diffusers")
 pytest.importorskip("peft", reason="shared H3 fixture requires PEFT for its frozen companion adapter")
 if not hasattr(diffusers, "PikaH3FlexModularPipeline"):
@@ -340,7 +340,7 @@ def test_real_shared_game_updates_hndl_leaves_only_and_preserves_pika(checkpoint
             with runtime.scaled(strength):
                 assert all(layer.scaling[PIKA_ADAPTER] == 1 for layer in runtime._release_layers.values())
         runtime._check_fixed_pika()
-        assert session.manifest["game_signature"]["pg_version"] == "0.16.0"
+        assert session.manifest["game_signature"]["pg_version"] == "0.17.0"
         assert session.manifest["capabilities"]["generator_arm"] == "adapter_gan"
 
 
