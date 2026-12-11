@@ -30,7 +30,7 @@ def original_fixture():
 def test_complete_core_closure_rejects_tampering(tmp_path, monkeypatch, tamper):
     import particle_sliders
     lock = h3.require_shared_runtime()
-    assert lock["core_revision"] == "317e0c1c1a234db5d440ab3fad97f50b62e0a04b"
+    assert lock["core_revision"] == "0f72a7fdb1364dacead7807a03224cee807d760d"
     assert "engine_release.json" in lock["core_sources"]
     source = Path(particle_sliders.__file__).parent
     for name in lock["core_sources"]:
