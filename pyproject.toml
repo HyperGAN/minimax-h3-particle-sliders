@@ -19,16 +19,16 @@ native = [
   "transformers>=5.15,<6", "peft>=0.20,<0.22", "accelerate>=1,<2", "av",
 ]
 joint2 = [
-  "particlegan==0.17.0",
-  "particle-sliders-core @ git+https://github.com/HyperGAN/particle-sliders.git@d19d573645001a4bdffebe933d79911319965d21#subdirectory=packages/particle-sliders-core",
+  "particlegan==0.18.0",
+  "particle-sliders-core @ git+https://github.com/HyperGAN/particle-sliders.git@461117f6e1a7ff63d7c0626e742fda5c24e855df#subdirectory=packages/particle-sliders-core",
 ]
 anima-v2 = [
-  "particlegan==0.17.0",
-  "particle-sliders-core @ git+https://github.com/HyperGAN/particle-sliders.git@d19d573645001a4bdffebe933d79911319965d21#subdirectory=packages/particle-sliders-core",
+  "particlegan==0.18.0",
+  "particle-sliders-core @ git+https://github.com/HyperGAN/particle-sliders.git@461117f6e1a7ff63d7c0626e742fda5c24e855df#subdirectory=packages/particle-sliders-core",
 ]
 shared = [
-  "particle-sliders-core @ git+https://github.com/HyperGAN/particle-sliders.git@d19d573645001a4bdffebe933d79911319965d21#subdirectory=packages/particle-sliders-core",
-  "particlegan==0.17.0", "hndl==0.10.0",
+  "particle-sliders-core @ git+https://github.com/HyperGAN/particle-sliders.git@461117f6e1a7ff63d7c0626e742fda5c24e855df#subdirectory=packages/particle-sliders-core",
+  "particlegan==0.18.0", "hndl==0.10.0",
   "hypergan @ git+https://github.com/HyperGAN/HyperGAN.git@5f368a3770cf5bdae0448995c9f76e29af8049f7",
 ]
 test = ["pytest>=8"]
