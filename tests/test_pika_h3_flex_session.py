@@ -300,7 +300,7 @@ def test_hndl_projection_matches_native_lora_values_and_gradients():
     torch.testing.assert_close(torch.autograd.grad(actual.sum(), value, retain_graph=True)[0],
                                torch.autograd.grad(reference.sum(), value)[0], rtol=0, atol=0)
     assert type(branch.graph).__module__.startswith("hndl")
-    assert branch._identity["hypergan_commit"] == "47bddd1bc639cdd84f25c035a70e336f0608bfa3"
+    assert branch._identity["hypergan_commit"] == "ea6e227fbe63b26b0129390d2589ea6ab1316ee7"
     runtime.network.close()
 
 

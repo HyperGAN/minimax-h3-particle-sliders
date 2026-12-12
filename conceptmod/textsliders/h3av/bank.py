@@ -71,7 +71,7 @@ def pinned_geometry(directory, formulation=CYCLE28):
         # Both profiles import the release stamp from the installed engine.
         if all(hashlib.sha256((directory / filename).read_bytes()).hexdigest()
                == _CURRENT_SOURCES[filename] for filename in ("_release.py", "engine_release.json")):
-            revision = "e61aea2"
+            revision = "9700a8e"
     if revision is None:
         raise ValueError(f"Unexpected public {module} source closure")
     name = f"_h3av_{module}_{revision}"
