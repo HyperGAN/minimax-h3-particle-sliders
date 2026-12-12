@@ -1,5 +1,5 @@
 {
-  "core_revision": "e61aea24da8bbc427b04c779f0d628afd45303ed",
+  "core_revision": "9700a8efb031fb0f52380578ab9a4ec8e9c1393a",
   "core_sources": {
     "LICENSE": "2b61d4a8dd7a958b99133a92e92eede6f5e8b0f7b44d234665f822051e530685",
     "__init__.py": "df399e1fb8e1e944e7abb7f2026fce5a49cf1a7c67a3c9ceaf5f69c91a0dc73b",
@@ -36,7 +36,7 @@
     "execution/merge.py": "15409b32f2375549a216ed9a2e6fa8aa328035d930c5ebb636813ae7f651573c",
     "execution/merge_probe.py": "8210f533342f89c0db62adda8c5e300763ad8f0240b77f196538a5158d3cbf0a",
     "execution/process_identity.py": "90a7a2e7c8df9102bfcb00ebbd6c0b1079d9ea9b0f6378aceca627a2f9d5a733",
-    "execution/reporting.py": "c7766d075ab547ed897603189ffd77f6faf751245aeb33b9dfb030d62ba22908",
+    "execution/reporting.py": "fc18376c2612df8cafb0f0e6092103d1004051bc4d42c954e10d03613170c377",
     "execution/request.py": "aec5d67f726f032da7cd08182f74e2262bf971f84d7c3a63ba1e9c7d05d35ae0",
     "execution/session_worker.py": "70d9c7767f75227cf4e475af81fa2884be6afcff510254e96a95dd093b5cdc7f",
     "field_critic.py": "4fbff8f1a01497f43c4b50b116a69bde5b01a6aeff6bb63d4e0c9418e69f39d1",
@@ -84,7 +84,7 @@
   },
   "core_version": "0.18.0",
   "hndl": "0.10.0",
-  "hypergan_revision": "47bddd1bc639cdd84f25c035a70e336f0608bfa3",
+  "hypergan_revision": "ea6e227fbe63b26b0129390d2589ea6ab1316ee7",
   "particlegan": "0.18.0",
   "qualification": "Installed CPU lifecycle and source admission checks.",
   "source_closure": "Exact installed particle_sliders file inventory and hashes."
