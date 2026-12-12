@@ -149,7 +149,7 @@ def test_two_process_step_resume_raw_and_replay(tmp_path, monkeypatch, formulati
     full = torch.load(split / "training.pt", weights_only=True)
     assert full["schema"] == SCHEMAS[formulation] + "-FULL"
     assert full["contract"]["profile"] == profile.geometry()
-    assert full["game"]["config"]["pg_version"] == "0.17.0"
+    assert full["game"]["config"]["pg_version"] == "0.18.0"
     assert (full["game"]["config"]["sigma"], full["game"]["config"]["response_scale"]) == (0.15, 1.0)
     raw = torch.load(split / "adapter.pt", weights_only=True)
     uninterrupted = torch.load(whole / "adapter.pt", weights_only=True)
