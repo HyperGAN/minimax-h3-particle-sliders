@@ -1,8 +1,8 @@
 {
   "conceptmod/textsliders/h3av/__init__.py": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-  "conceptmod/textsliders/h3av/bank.py": "d1ae96ba9452eba4568429d0eb1624c1a297fb90c34bdd43dd5f51a44c14bcb9",
+  "conceptmod/textsliders/h3av/bank.py": "566f7efe08c6387bcb803945f6b600353eed937f677b20a698f579284e17959d",
   "conceptmod/textsliders/h3av/cli.py": "fd01159c7653adfb22774fe0fa891fc5d2cd48c64dcbcf7ca7e23255a50c213a",
   "conceptmod/textsliders/h3av/engine.py": "98cadf77fc74bd0a87b8048f4e55de46aa8cd50b78bd463d49cca6d60f932470",
-  "conceptmod/textsliders/h3av/native.py": "451d187680d266fc4b4f016d36052492a4b0894e4562f3737f6cb7dbb7ddb6b0",
+  "conceptmod/textsliders/h3av/native.py": "b3ca04712d54e8f7ba8dceadc2e17c3f35714c602319badb7d14e00b7c926c39",
   "conceptmod/textsliders/h3av/wire.py": "db9cd83902df14855326fd1a4329c43f081d0a9b4311f40e3fdc3c629a83628d"
 }

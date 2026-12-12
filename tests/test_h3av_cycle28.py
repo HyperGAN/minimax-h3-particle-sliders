@@ -94,8 +94,8 @@ def test_released_core_geometry_opens_raw_before_any_update(tmp_path, monkeypatc
     modules = sites(model)
     geometry_root = Path(anima_v2.__file__).parent
     profile = pinned_geometry(geometry_root, formulation)
-    assert profile.PG_VERSION == "0.17.0"
-    assert profile.PRESET == "unified_v17"
+    assert profile.PG_VERSION == "0.18.0"
+    assert profile.PRESET == "unified_v20"
     base = rows[0].neutral
     runtime = SimpleNamespace(
         identity={"source": "reduced native H3"},
@@ -125,6 +125,20 @@ def test_released_core_geometry_opens_raw_before_any_update(tmp_path, monkeypatc
         prompt=rows[0].prompt, seed=0, strength=1.0,
     )
     torch.testing.assert_close(actual, base, rtol=0, atol=0)
+
+    packet = torch.load(artifact, weights_only=True)
+    packet["host"]["product_sources"] = native._V17_JOINT2_WORKER
+    torch.save(packet, artifact)
+    with pytest.raises(ValueError, match="geometry"):
+        with native._renderer(None, artifact, geometry_root, {}):
+            pass
+    packet["profile"] = profile.geometry(pg_version="0.17.0")
+    torch.save(packet, artifact)
+    replay = native.render_latents(
+        None, artifact=artifact, core_directory=geometry_root, options={},
+        prompt=rows[0].prompt, seed=0, strength=1.0,
+    )
+    torch.testing.assert_close(replay, base, rtol=0, atol=0)
 
 
 @pytest.mark.parametrize("formulation", [JOINT2, CYCLE28])
@@ -195,7 +209,7 @@ def test_two_process_native_step_resume_and_raw(tmp_path, formulation):
     run(split, 1)
     run(split, 2, resume=split / "training.pt")
     full = torch.load(split / "training.pt", weights_only=True)
-    assert full["game"]["config"]["pg_version"] == "0.17.0"
+    assert full["game"]["config"]["pg_version"] == "0.18.0"
     assert (
         full["game"]["config"]["sigma"],
         full["game"]["config"]["response_scale"],
