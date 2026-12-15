@@ -16,12 +16,19 @@ CYCLE28 = "anima-2b-v2"
 # Only the public trainable geometry loads in the Torch 2.9 provider process.
 # Its original particle_sliders package, training and decoder pins remain intact.
 # Each closure lists the module and every core file it imports, by sha256.
-_CURRENT_SOURCES = {
+_V180_SOURCES = {
     "joint2.py": "dec278a1a330ec123e9f3695cc9a517d681cfb030f0b2acb4738cc7f0ece7dd7",
     "anima_v2.py": "f191d94f357b6487f086268df3b79d144e1edcfa90a924627f972a3e8c71f825",
     "reference.py": "0c97a61475520cfe7ef52fd7380939b1f875e9e54cdaf774da1d2f914ff9e8e0",
     "_release.py": "db6f43d6417c734500ea4e91ea5e36d1abd3bc9f1767c02474542f214c68595d",
     "engine_release.json": "69ac5da5c4ba0630c1e2187b21ff3faa4f2ab6dabbd6657a578ff3801424eec4"
+}
+_CURRENT_SOURCES = {
+    "joint2.py": "743134f6239e7e36194026e8a66ba78f3b245398c5ef2dc8635b5f624745a617",
+    "anima_v2.py": "cacda3bdd49b292702c89fcccb2770e7514528d1313305ed8b08f4c89e716eaa",
+    "reference.py": "0c97a61475520cfe7ef52fd7380939b1f875e9e54cdaf774da1d2f914ff9e8e0",
+    "_release.py": "2cc14538e5e4c67b4fa1c8701347f4dff3ecbb71c0f86428fbbe479558afa481",
+    "engine_release.json": "b44c44f10b57dcc688e15694abd3aedc9a76edbbcca18ed7f9b94de11372a71d"
 }
 SOURCES = {
     CYCLE28: (
@@ -67,11 +74,13 @@ def pinned_geometry(directory, formulation=CYCLE28):
         for filename in filenames
     )
     revision = next((revision for revision, expected in revisions.items() if hashes == expected), None)
-    if hashes == tuple(_CURRENT_SOURCES[filename] for filename in filenames):
-        # Both profiles import the release stamp from the installed engine.
-        if all(hashlib.sha256((directory / filename).read_bytes()).hexdigest()
-               == _CURRENT_SOURCES[filename] for filename in ("_release.py", "engine_release.json")):
-            revision = "9700a8e"
+    # Both v20 profiles import the release stamp from their own engine.
+    for commit, sources in (("9e3a898", _CURRENT_SOURCES), ("9700a8e", _V180_SOURCES)):
+        if hashes == tuple(sources[filename] for filename in filenames):
+            if all(hashlib.sha256((directory / filename).read_bytes()).hexdigest()
+                   == sources[filename] for filename in ("_release.py", "engine_release.json")):
+                revision = commit
+                break
     if revision is None:
         raise ValueError(f"Unexpected public {module} source closure")
     name = f"_h3av_{module}_{revision}"
