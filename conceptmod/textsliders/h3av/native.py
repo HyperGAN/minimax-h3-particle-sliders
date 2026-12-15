@@ -146,8 +146,8 @@ def _fit(runner, runtime, modules, rows, shape, job, *, engine_python):
         channel = Channel(parent)
         try:
             winner = pinned_geometry(channel.receive()["core"], job["profile"])
-            if winner.PG_VERSION != "0.18.0":
-                raise ValueError("H3 fitting requires the ParticleGAN 0.18.0 engine")
+            if winner.PG_VERSION != "0.18.1":
+                raise ValueError("H3 fitting requires the ParticleGAN 0.18.1 engine")
             bank = Bank(winner, _description(modules), device=runtime.device)
             with ExitStack() as cleanup:
                 cleanup.enter_context(bank.attach(modules))
@@ -267,6 +267,13 @@ def _product_sources():
 
 # Earlier workers exported the same native response and cycle28 adapter geometry.
 # Keep their full source sets for RAW replay; FULL still binds the original worker.
+# 0.18.0 used the same v20 geometry, with the previous worker and engine pins.
+_V180_WORKER = {
+    "native.py": "b3ca04712d54e8f7ba8dceadc2e17c3f35714c602319badb7d14e00b7c926c39",
+    "bank.py": "609e634a8c4d7ecd63276432549bc7e78db50273a0a5d30366d32dc26bf3f8d5",
+    "engine.py": "98cadf77fc74bd0a87b8048f4e55de46aa8cd50b78bd463d49cca6d60f932470",
+    "wire.py": "db9cd83902df14855326fd1a4329c43f081d0a9b4311f40e3fdc3c629a83628d"
+}
 _V17_JOINT2_WORKER = {
     "native.py": "451d187680d266fc4b4f016d36052492a4b0894e4562f3737f6cb7dbb7ddb6b0",
     "bank.py": "d1ae96ba9452eba4568429d0eb1624c1a297fb90c34bdd43dd5f51a44c14bcb9",
@@ -293,7 +300,7 @@ RAW_SCHEMAS = {"H3-FP4-joint2-RAW": JOINT2, "H3-FP4-anima-v2-RAW": CYCLE28}
 
 
 def _replay_source_matches(sources, formulation=CYCLE28):
-    if sources == _product_sources() or sources == _V17_JOINT2_WORKER:
+    if sources in (_product_sources(), _V180_WORKER, _V17_JOINT2_WORKER):
         return True
     # Earlier workers only supported cycle28 RAWs.
     return formulation == CYCLE28 and sources in _ARCHIVED_SOURCES
@@ -313,7 +320,11 @@ def _renderer(runner, artifact, core_directory, options):
         # These workers emitted v17 on both 0.16.2 and 0.17.0. Their ORIGINAL
         # geometry modules take no version argument.
         expected = (winner.geometry(pg_version="0.17.0")
-                    if winner.PG_VERSION == "0.18.0" else winner.geometry())
+                    if winner.PG_VERSION in ("0.18.0", "0.18.1") else winner.geometry())
+    elif sources == _V180_WORKER:
+        if winner.PG_VERSION not in ("0.18.0", "0.18.1"):
+            raise ValueError("H3 RAW requires Unified v20 geometry")
+        expected = winner.geometry(pg_version="0.18.0")
     else:
         expected = winner.geometry()
     if packet.get("profile") != expected:
