@@ -5,7 +5,9 @@ anima-2b-v2 cycle28 FULLs still resume through their own profile and game.
 """
 
 from argparse import ArgumentParser
+from contextlib import nullcontext
 from dataclasses import dataclass
+from hashlib import file_digest
 from pathlib import Path
 from socket import socket
 
@@ -143,6 +145,11 @@ def train(channel):
         critic = Critic(identity["layout"])
         backend = Backend(channel, bank, identity)
         contract = {"profile": winner.geometry(), "training": config, "host": identity}
+        deliver = job["profile"] == JOINT2 and (packet is None or "export_policy" in packet["contract"])
+        if deliver:
+            from particle_sliders.export_v2 import EXPORT_V2, export_weights, write_receipt
+
+            contract["export_policy"] = EXPORT_V2
         if packet:
             if (
                 packet.get("schema") != schema + "-FULL"
@@ -195,16 +202,30 @@ def train(channel):
                     "last": metrics,
                 },
             )
-        atomic_save(
-            raw,
-            {
-                "schema": schema + "-RAW",
-                "host": identity,
-                "profile": winner.geometry(),
-                "completed_steps": game.completed_steps,
-                "state": bank.state_dict(),
-            },
-        )
+        # Fit against the same native packed AV forward and VJP requests that
+        # trained this bank. The provider retains its original Torch runtime.
+        delivery = export_weights(game, groups=job["groups"]) if deliver else nullcontext()
+        try:
+            with delivery as receipt:
+                atomic_save(
+                    raw,
+                    {
+                        "schema": schema + "-RAW",
+                        "host": identity,
+                        "profile": winner.geometry(),
+                        "completed_steps": game.completed_steps,
+                        "state": bank.state_dict(),
+                        **({"export_policy": receipt["policy"]} if deliver else {}),
+                    },
+                )
+        finally:
+            if deliver:
+                # Restore the borrowed host too, including after a failed probe.
+                backend.sync()
+        if deliver:
+            with full.open("rb") as stream:
+                digest = file_digest(stream, "sha256").hexdigest()
+            write_receipt(raw, dict(receipt, full_sha256=digest, completed_steps=game.completed_steps))
         channel.send({"operation": "done", "completed_steps": game.completed_steps})
 
 

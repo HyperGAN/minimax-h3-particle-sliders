@@ -11,7 +11,7 @@ import torch
 pytest.importorskip("particle_sliders", reason="current consumer checks require installed shared core")
 pytest.importorskip("diffusers", reason="current consumer checks require Pika-native Diffusers")
 from conceptmod.textsliders import pika_h3_flex_session as h3
-from particle_sliders.lifecycle import SessionConfig, CheckpointError
+from particle_sliders.lifecycle import SessionConfig
 from particle_sliders.engine import _hash
 
 
@@ -30,7 +30,7 @@ def original_fixture():
 def test_complete_core_closure_rejects_tampering(tmp_path, monkeypatch, tamper):
     import particle_sliders
     lock = h3.require_shared_runtime()
-    assert lock["core_revision"] == "9e3a89867cf98109c0cc8e8ef7800449697bfdd9"
+    assert lock["core_revision"] == "0fcc428add5f94378cf57e7170c682d20b814b50"
     assert "engine_release.json" in lock["core_sources"]
     source = Path(particle_sliders.__file__).parent
     for name in lock["core_sources"]:

@@ -198,6 +198,7 @@ def test_two_process_native_step_resume_and_raw(tmp_path, formulation):
                             "config": config,
                             "identity": identity,
                             "pairs": [(r.target, r.neutral) for r in rows],
+                            "groups": list(range(len(rows))),
                             "output": str(output),
                             "stop_after": stop,
                             "resume": str(resume) if resume else None,
