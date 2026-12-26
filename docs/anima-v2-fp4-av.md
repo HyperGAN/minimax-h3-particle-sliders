@@ -37,6 +37,15 @@ Use the original runner's `prepare_teachers` for a new matched teacher cache. Th
 
 `h3-fp4 render-pair render.json --runner-factory my_launchers.h3:admitted_runner` replays matched OFF and ON and runs the native video and stereo decoders. The render job takes the original `options`, `artifact`, `prompt`, `seed`, `strength`, a new `output` directory and `core_directory` pointing at the installed training environment's `particle_sliders` package. The host reads the RAW's schema, then verifies the public geometry sources of that formulation before loading them (joint2: `joint2.py`, `anima_v2.py`, `reference.py`; cycle28: `anima_v2.py`, `reference.py`). Archived `H3-FP4-anima-v2-RAW` files from the 0.16.2 and 0.17.0 cycle28 workers keep replaying. The controller and artifact contain no provider code or pretrained weights.
 
+Fresh Joint2 fits use Export v2 after the last requested update. The optimizer
+worker requests native video and audio gradients through the same FP4 owner
+connection and writes `adapter.pt.export-v2.json` beside the delivered RAW.
+The receipt records the calibration decision and binds both the RAW and
+`training.pt` by SHA-256. Keep the receipt with the delivered adapter. The
+renderer checks it using the pinned, Torch-free `export_receipt.py` beside
+the geometry in the training environment. The FULL and
+the borrowed native bank retain the original weights for continuation.
+
 ## Evidence
 
 Note: the evidence below is the archived cycle28 run, not the current joint2 recipe.

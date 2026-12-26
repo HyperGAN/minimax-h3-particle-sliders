@@ -6,6 +6,7 @@ Torch 2.9 operators, quantized attention, Pika weights and lease ownership.
 """
 
 import hashlib
+import importlib
 import math
 import os
 import socket
@@ -19,6 +20,7 @@ from .bank import CYCLE28, JOINT2, Bank, pinned_geometry, sites
 from .wire import Channel
 
 NATIVE_SHA = "3039c0de53c703a3471edba8729f5df2a8c6cb80bcec894736ab7793022b2533"
+_RECEIPT_SHA = "1a98470220ee42197d29764574cad5b2e811f9b201eee4d65229c15b28a0955d"
 
 
 def _description(modules):
@@ -245,6 +247,10 @@ def fit(
                 "recipe_overrides": rates,
             },
             "identity": identity,
+            "groups": [
+                hashlib.sha256(pair["neutral"].encode()).hexdigest()
+                for pair in rows.identity()["metadata"]["prompts"]
+            ],
             "pairs": [
                 (row.target.detach().cpu(), row.neutral.detach().cpu()) for row in rows
             ],
@@ -267,6 +273,12 @@ def _product_sources():
 
 # Earlier workers exported the same native response and cycle28 adapter geometry.
 # Keep their full source sets for RAW replay; FULL still binds the original worker.
+_V181_WORKER = {
+    "native.py": "b7f25e3a393281c460d5aac55c0f12c5754914c99eb4588875ec782b16d91e2a",
+    "bank.py": "6203855fbcbea106e9649777a2419e6e9b87e723a9a69271e83f0e58be65fb0b",
+    "engine.py": "98cadf77fc74bd0a87b8048f4e55de46aa8cd50b78bd463d49cca6d60f932470",
+    "wire.py": "db9cd83902df14855326fd1a4329c43f081d0a9b4311f40e3fdc3c629a83628d",
+}
 # 0.18.0 used the same v20 geometry, with the previous worker and engine pins.
 _V180_WORKER = {
     "native.py": "b3ca04712d54e8f7ba8dceadc2e17c3f35714c602319badb7d14e00b7c926c39",
@@ -300,7 +312,7 @@ RAW_SCHEMAS = {"H3-FP4-joint2-RAW": JOINT2, "H3-FP4-anima-v2-RAW": CYCLE28}
 
 
 def _replay_source_matches(sources, formulation=CYCLE28):
-    if sources in (_product_sources(), _V180_WORKER, _V17_JOINT2_WORKER):
+    if sources in (_product_sources(), _V181_WORKER, _V180_WORKER, _V17_JOINT2_WORKER):
         return True
     # Earlier workers only supported cycle28 RAWs.
     return formulation == CYCLE28 and sources in _ARCHIVED_SOURCES
@@ -316,6 +328,17 @@ def _renderer(runner, artifact, core_directory, options):
         )
     winner = pinned_geometry(core_directory, formulation)
     sources = packet["host"]["product_sources"]
+    if "export_policy" in packet:
+        # The admitted FP4 host retains its old Torch and core. Only load the
+        # pinned, stdlib-only verifier beside the already checked geometry.
+        verifier = Path(winner.__file__).with_name("export_receipt.py")
+        if (formulation != JOINT2 or sources != _product_sources()
+                or hashlib.sha256(verifier.read_bytes()).hexdigest() != _RECEIPT_SHA):
+            raise ValueError("H3 delivery requires its original receipt verifier and worker")
+        receipts = importlib.import_module(".export_receipt", winner.__package__)
+        proof = receipts.verify_receipt(artifact)
+        if packet["export_policy"] != proof["policy"] or packet["completed_steps"] != proof["completed_steps"]:
+            raise ValueError("H3 delivery policy or step differs from its RAW")
     if sources == _V17_JOINT2_WORKER or sources in _ARCHIVED_SOURCES:
         # These workers emitted v17 on both 0.16.2 and 0.17.0. Their ORIGINAL
         # geometry modules take no version argument.

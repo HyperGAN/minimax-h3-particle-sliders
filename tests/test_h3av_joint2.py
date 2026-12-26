@@ -5,7 +5,7 @@ two-process engine, bank, critic and renderer run without the native model.
 """
 
 from contextlib import contextmanager
-import os
+from hashlib import sha256
 from pathlib import Path
 import socket
 import subprocess
@@ -20,6 +20,8 @@ pytest.importorskip("particle_sliders.joint2")
 pytest.importorskip("particlegan")
 
 from particle_sliders import anima_v2, joint2
+from particle_sliders.engine import _hash
+from particle_sliders.export_v2 import EXPORT_V2, verify_receipt
 
 from conceptmod.textsliders.h3av import native
 from conceptmod.textsliders.h3av.bank import CYCLE28, JOINT2, Bank, pinned_geometry, sites
@@ -104,7 +106,8 @@ def test_av_critics_keep_the_field_and_joint2_is_zero_at_the_target():
 
 def _train(model, rows, formulation, output, stop, resume=None):
     modules = sites(model)
-    identity = {"model": "tiny-H3", "sites": _description(modules), "layout": LAYOUT}
+    identity = {"model": "tiny-H3", "sites": _description(modules), "layout": LAYOUT,
+                "runtime": {"source": "tiny H3"}, "product_sources": native._product_sources()}
     config = {"seed": 9, "steps": 2, "batch": 2, "recipe_overrides": {}}
     parent, child = socket.socketpair()
     with parent, child:
@@ -124,12 +127,16 @@ def _train(model, rows, formulation, output, stop, resume=None):
                     "config": config,
                     "identity": identity,
                     "pairs": [(r.target, r.neutral) for r in rows],
+                    "groups": list(range(len(rows))),
                     "output": str(output),
                     "stop_after": stop,
                     "resume": str(resume) if resume else None,
                 }, check=lambda _: None)
             assert steps == stop
             assert process.wait(timeout=600) == 0
+            full = torch.load(output / "training.pt", weights_only=True)
+            if formulation == JOINT2:
+                assert _hash(bank.state_dict()) == _hash(full["game"]["network"])
             return profile, identity
         finally:
             channel.close()
@@ -147,6 +154,7 @@ def test_two_process_step_resume_raw_and_replay(tmp_path, monkeypatch, formulati
     _train(model, rows, formulation, split, 1)
     _train(model, rows, formulation, split, 2, resume=split / "training.pt")
     full = torch.load(split / "training.pt", weights_only=True)
+    assert _hash(full["game"]) == _hash(torch.load(whole / "training.pt", weights_only=True)["game"])
     assert full["schema"] == SCHEMAS[formulation] + "-FULL"
     assert full["contract"]["profile"] == profile.geometry()
     assert full["game"]["config"]["pg_version"] == "0.18.1"
@@ -158,8 +166,20 @@ def test_two_process_step_resume_raw_and_replay(tmp_path, monkeypatch, formulati
     assert raw["state"].keys() == uninterrupted["state"].keys()
     assert all(torch.equal(v, uninterrupted["state"][k]) for k, v in raw["state"].items())
     if formulation == JOINT2:
+        assert full["contract"]["export_policy"] == EXPORT_V2
+        proof = verify_receipt(split / "adapter.pt")
+        assert proof["status"] == "calibrated" and proof["report"]["num_sites"] == 8
+        assert any(not torch.equal(v, full["game"]["network"][name])
+                   for name, v in raw["state"].items() if name.endswith(".up.weight"))
+        assert all(torch.equal(v, full["game"]["network"][name])
+                   for name, v in raw["state"].items() if not name.endswith(".up.weight"))
+        assert proof["completed_steps"] == 2
+        assert proof["full_sha256"] == sha256((split / "training.pt").read_bytes()).hexdigest()
         assert raw["profile"]["formulation"] == JOINT2 and raw["profile"]["critic"] == "joint2"
         assert any(k.startswith("net.") for k in raw["state"])
+    else:
+        assert "export_policy" not in full["contract"]
+        assert not (split / "adapter.pt.export-v2.json").exists()
 
     # Replay through the renderer with the host's identity and product sources.
     modules = sites(model)
@@ -174,10 +194,8 @@ def test_two_process_step_resume_raw_and_replay(tmp_path, monkeypatch, formulati
 
     monkeypatch.setattr(native, "runtime_scope", fixture_runtime)
     monkeypatch.setattr(native, "_layout", lambda shape: shape)
-    raw["host"] = {"runtime": runtime.identity, "sites": identity["sites"], "layout": LAYOUT,
-                   "product_sources": native._product_sources()}
-    artifact = tmp_path / "replay.pt"
-    torch.save(raw, artifact)
+    artifact = split / "adapter.pt"
+    assert raw["host"] == identity
 
     def render(strength):
         return native.render_latents(None, artifact=artifact, core_directory=CORE, options={},
@@ -186,6 +204,15 @@ def test_two_process_step_resume_raw_and_replay(tmp_path, monkeypatch, formulati
     torch.testing.assert_close(render(0.0), rows[0].neutral, rtol=0, atol=0)
     on = render(1.0)
     assert torch.isfinite(on).all() and not torch.equal(on, rows[0].neutral)
+    if formulation == JOINT2:
+        (split / "adapter.pt.export-v2.json").unlink()
+        with pytest.raises(FileNotFoundError, match="export-v2"):
+            render(1.0)
+        raw["host"]["product_sources"] = native._V181_WORKER
+        del raw["export_policy"]
+        artifact = tmp_path / "pre-delivery.pt"
+        torch.save(raw, artifact)
+        assert torch.equal(render(1.0), on)
 
 
 def test_archived_worker_sources_replay_only_cycle28_raws():
@@ -193,6 +220,8 @@ def test_archived_worker_sources_replay_only_cycle28_raws():
     assert native._replay_source_matches(archived, CYCLE28)
     assert not native._replay_source_matches(archived, JOINT2)
     assert native._replay_source_matches(native._product_sources(), JOINT2)
+    assert native._replay_source_matches(native._V181_WORKER, JOINT2)
+    assert not native._replay_source_matches({**native._V181_WORKER, "engine.py": "0"*64}, JOINT2)
 
 
 def test_fit_defaults_to_joint2_and_rejects_other_stamps(tmp_path):
